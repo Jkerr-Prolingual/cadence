@@ -28,6 +28,7 @@ export default function TeacherDashboard() {
   const [exerciseResults, setExerciseResults] = useState([]);
   const [phonemeSessions, setPhonemeSessions] = useState([]);
   const [activityEvents, setActivityEvents] = useState([]);
+  const [activityLatest, setActivityLatest] = useState({});
   const [engagementWindow, setEngagementWindow] = useState(1);
   const [selectedClassId, setSelectedClassId] = useState(null);
   const [activeTab, setActiveTab] = useState('assignments');
@@ -111,6 +112,25 @@ export default function TeacherDashboard() {
           .in('user_id', studentIds)
           .gte('created_at', since);
         setActivityEvents(actData || []);
+
+        // Most recent activity event per student, across all history (not windowed).
+        // One tiny indexed lookup per student (idx_activity_events_user_created),
+        // so a long-quiet student is never missed behind a noisy one's events.
+        const latestResults = await Promise.all(
+          studentIds.map(id =>
+            supabase
+              .from('activity_events')
+              .select('created_at')
+              .eq('user_id', id)
+              .order('created_at', { ascending: false })
+              .limit(1)
+              .maybeSingle()
+              .then(r => ({ id, at: r.data?.created_at || null }), () => ({ id, at: null }))
+          )
+        );
+        const latestMap = {};
+        for (const r of latestResults) latestMap[r.id] = r.at;
+        setActivityLatest(latestMap);
       }
     }
   }
@@ -138,6 +158,30 @@ export default function TeacherDashboard() {
     }
     return map;
   }, [activityEvents, classStudents, engagementWindow]);
+
+  // Most recent moment each student did *anything* in Relato, across all history.
+  // Merges the latest reading activity event with every other dated signal
+  // (reviews, exercises, pronunciation, recordings) so "last active" means
+  // "last did something," not "last logged in."
+  const lastActivityMap = useMemo(() => {
+    const map = {};
+    const consider = (uid, ts) => {
+      if (!uid || !ts) return;
+      const t = new Date(ts).getTime();
+      if (Number.isNaN(t)) return;
+      if (!map[uid] || t > map[uid]) map[uid] = t;
+    };
+    for (const [uid, ts] of Object.entries(activityLatest)) consider(uid, ts);
+    for (const r of reviewLogs) consider(r.user_id, r.reviewed_at);
+    for (const r of exerciseResults) consider(r.user_id, r.completed_at);
+    for (const s of phonemeSessions) consider(s.user_id, s.session_date);
+    for (const s of fluencySessions) consider(s.user_id, s.session_date);
+    for (const a of pronunciationAssessments) consider(a.user_id, a.processed_at);
+    for (const rec of studentRecordings) consider(rec.user_id, rec.recorded_at);
+    const out = {};
+    for (const [uid, t] of Object.entries(map)) out[uid] = new Date(t).toISOString();
+    return out;
+  }, [activityLatest, reviewLogs, exerciseResults, phonemeSessions, fluencySessions, pronunciationAssessments, studentRecordings]);
 
   async function handleCreateClass() {
     if (!newClassName.trim()) return;
@@ -270,6 +314,7 @@ export default function TeacherDashboard() {
                     cls={selectedClass}
                     students={classStudents}
                     studentEngagement={studentEngagement}
+                    lastActivity={lastActivityMap}
                     engagementWindow={engagementWindow}
                     onEngagementWindowChange={setEngagementWindow}
                     onRemoveStudent={handleRemoveStudent}
@@ -337,7 +382,17 @@ const ENGAGEMENT_WINDOWS = [
   { value: 24, label: 'Last 24 hours' },
 ];
 
-function ClassInfoPanel({ cls, students, studentEngagement, engagementWindow, onEngagementWindowChange, onRemoveStudent, onDeleteClass }) {
+function formatLastActive(iso) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleString(undefined, {
+    month: 'short', day: 'numeric', year: 'numeric',
+    hour: 'numeric', minute: '2-digit',
+  });
+}
+
+function ClassInfoPanel({ cls, students, studentEngagement, lastActivity, engagementWindow, onEngagementWindowChange, onRemoveStudent, onDeleteClass }) {
   const [confirmRemoveId, setConfirmRemoveId] = useState(null);
   return (
     <div className="border border-gray-200 rounded-lg overflow-hidden">
@@ -372,6 +427,7 @@ function ClassInfoPanel({ cls, students, studentEngagement, engagementWindow, on
           {students.map(s => {
             const eng = studentEngagement[s.id] || { lookup: 0, audio_play: 0, sentence_loop: 0 };
             const total = eng.lookup + eng.audio_play + eng.sentence_loop;
+            const lastActive = formatLastActive(lastActivity?.[s.id]);
             return (
               <li key={s.id} className="py-1.5 px-2 rounded hover:bg-gray-50 group">
                 <div className="flex items-center justify-between">
@@ -399,6 +455,13 @@ function ClassInfoPanel({ cls, students, studentEngagement, engagementWindow, on
                     >
                       remove
                     </button>
+                  )}
+                </div>
+                <div className="mt-0.5">
+                  {lastActive ? (
+                    <span className="text-[11px] text-gray-500">Last active {lastActive}</span>
+                  ) : (
+                    <span className="text-[11px] text-gray-400 italic">No activity on record</span>
                   )}
                 </div>
                 <div className="flex items-center gap-2.5 mt-0.5">
