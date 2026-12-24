@@ -1,4 +1,6 @@
-export default function BarChart({ values, labels, color = '#64748b', median, height = 120, barWidth = 20, gap = 3, label }) {
+import { accuracyColor } from '../../lib/reportUtils';
+
+export default function BarChart({ values, labels, color = '#64748b', colorByAccuracy = false, median, height = 120, barWidth = 20, gap = 3, label }) {
   if (!values || values.length === 0) {
     return <span className="text-gray-300 text-xs">No data</span>;
   }
@@ -35,7 +37,10 @@ export default function BarChart({ values, labels, color = '#64748b', median, he
           const barHeight = Math.max(2, (v / max) * chartHeight);
           const x = i * (barWidth + gap);
           const y = chartTop + chartHeight - barHeight;
-          const opacity = 0.4 + 0.6 * (i / Math.max(n - 1, 1));
+          // Value-colored bars (accuracy/fluency) read true at full opacity;
+          // neutral bars keep a recency gradient so the latest chapter stands out.
+          const fill = colorByAccuracy ? accuracyColor(v) : color;
+          const opacity = colorByAccuracy ? 0.9 : 0.4 + 0.6 * (i / Math.max(n - 1, 1));
           return (
             <g key={i}>
               <rect
@@ -44,7 +49,7 @@ export default function BarChart({ values, labels, color = '#64748b', median, he
                 width={barWidth}
                 height={barHeight}
                 rx={2}
-                fill={color}
+                fill={fill}
                 opacity={opacity}
               >
                 <title>{labels?.[i] || `#${i + 1}`}: {v}</title>

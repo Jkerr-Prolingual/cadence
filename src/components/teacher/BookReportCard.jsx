@@ -3,6 +3,7 @@ import BarChart from './BarChart';
 import PhonemeHistogram from './PhonemeHistogram';
 import PhonemeGrowthTable from './PhonemeGrowthTable';
 import LeitnerMiniBar from './LeitnerMiniBar';
+import CollapsibleSection from './CollapsibleSection';
 import { cefrColor } from '../../lib/wordUtils';
 import { formatRelativeDate } from '../../lib/reportUtils';
 
@@ -43,52 +44,51 @@ export default function BookReportCard({ book, onSelectChapter, defaultExpanded 
             <BarChart
               values={book.accuracy.values}
               labels={book.accuracy.labels}
-              color="#475569"
+              colorByAccuracy
               median={book.accuracy.median}
               label="Accuracy by Chapter"
             />
             <BarChart
               values={book.fluency?.values || []}
               labels={book.fluency?.labels || []}
-              color="#475569"
+              colorByAccuracy
               median={book.fluency?.median}
               label="Fluency by Chapter"
             />
           </div>
 
-          {/* Phoneme histogram — full width */}
-          {book.phonemes.histogram.length > 0 && (
-            <PhonemeHistogram phonemes={book.phonemes.histogram} />
-          )}
-
-          {/* Phoneme growth table — full width */}
-          {book.phonemes.growthTable.length > 0 && (
-            <PhonemeGrowthTable rows={book.phonemes.growthTable} confusionTrends={book.phonemes.confusionTrends} />
-          )}
-
-          {/* Exercises — full width */}
-          <div className="border border-gray-200 rounded-lg p-4">
-            <span className="text-xs font-medium text-gray-500 mb-3 block">Exercises</span>
-            {book.exercises.values.length > 0 ? (
-              <div className="flex items-center gap-4">
-                <BarChart
-                  values={book.exercises.values}
-                  labels={book.exercises.labels}
-                  color="#475569"
-                  height={90}
-                />
-                <span className="text-sm text-gray-500">
-                  Avg: <span className="font-medium text-gray-700">{book.exercises.bookAvg}%</span>
-                </span>
-              </div>
-            ) : (
-              <span className="text-xs text-gray-300">No exercise data</span>
-            )}
+          {/* Chapters — directly under the graphs */}
+          <div>
+            <span className="text-xs font-medium text-gray-500 mb-2 block">Chapters</span>
+            <div className="flex flex-wrap gap-1.5">
+              {book.chapters.map(ch => (
+                <button
+                  key={ch.textId}
+                  onClick={() => onSelectChapter(ch.textId)}
+                  className="px-2.5 py-1 rounded-md text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-800 transition-colors"
+                >
+                  {ch.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          {/* Flashcards — full width */}
-          <div className="border border-gray-200 rounded-lg p-4">
-            <span className="text-xs font-medium text-gray-500 mb-3 block">Flashcards</span>
+          {/* Phoneme accuracy — drill-down */}
+          {book.phonemes.histogram.length > 0 && (
+            <CollapsibleSection title="Phoneme accuracy">
+              <PhonemeHistogram phonemes={book.phonemes.histogram} />
+            </CollapsibleSection>
+          )}
+
+          {/* Phoneme growth — drill-down */}
+          {book.phonemes.growthTable.length > 0 && (
+            <CollapsibleSection title="Phoneme growth">
+              <PhonemeGrowthTable rows={book.phonemes.growthTable} confusionTrends={book.phonemes.confusionTrends} />
+            </CollapsibleSection>
+          )}
+
+          {/* Flashcards — drill-down */}
+          <CollapsibleSection title="Flashcards" subtitle={`${book.flashcards.total} cards`}>
             <div className="flex items-center gap-3">
               <LeitnerMiniBar distribution={book.flashcards.distribution} width={100} height={16} />
               <span className="text-xs text-gray-500">
@@ -153,23 +153,29 @@ export default function BookReportCard({ book, onSelectChapter, defaultExpanded 
                 )}
               </div>
             )}
-          </div>
+          </CollapsibleSection>
 
-          {/* Chapter links */}
-          <div>
-            <span className="text-xs font-medium text-gray-500 mb-2 block">Chapters</span>
-            <div className="flex flex-wrap gap-1.5">
-              {book.chapters.map(ch => (
-                <button
-                  key={ch.textId}
-                  onClick={() => onSelectChapter(ch.textId)}
-                  className="px-2.5 py-1 rounded-md text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-800 transition-colors"
-                >
-                  {ch.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          {/* Exercises — drill-down */}
+          <CollapsibleSection
+            title="Exercises"
+            subtitle={book.exercises.values.length > 0 ? `avg ${book.exercises.bookAvg}%` : undefined}
+          >
+            {book.exercises.values.length > 0 ? (
+              <div className="flex items-center gap-4">
+                <BarChart
+                  values={book.exercises.values}
+                  labels={book.exercises.labels}
+                  color="#475569"
+                  height={90}
+                />
+                <span className="text-sm text-gray-500">
+                  Avg: <span className="font-medium text-gray-700">{book.exercises.bookAvg}%</span>
+                </span>
+              </div>
+            ) : (
+              <span className="text-xs text-gray-300">No exercise data</span>
+            )}
+          </CollapsibleSection>
         </div>
       )}
     </div>

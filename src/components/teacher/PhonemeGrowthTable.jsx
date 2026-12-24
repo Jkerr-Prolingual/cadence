@@ -23,7 +23,6 @@ export default function PhonemeGrowthTable({ rows, confusionTrends }) {
 
   return (
     <div>
-      <span className="text-xs font-medium text-gray-500 mb-2 block">Phoneme Growth</span>
       <div className="overflow-x-auto border border-gray-200 rounded-lg">
         <table className="w-full text-xs">
           <thead>

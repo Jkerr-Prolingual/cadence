@@ -8,6 +8,7 @@ import { getConfusionDisplay } from '../../data/confusionPairs';
 import PhonemeHistogram from './PhonemeHistogram';
 import PhonemeGrowthTable from './PhonemeGrowthTable';
 import LeitnerMiniBar from './LeitnerMiniBar';
+import CollapsibleSection from './CollapsibleSection';
 import { PRONUNCIATION_DISCLAIMER } from './PronunciationDisclaimer';
 
 const BOX_LABELS = ['Box 1', 'Box 2', 'Box 3', 'Box 4', 'Box 5'];
@@ -17,7 +18,7 @@ export default function ChapterReportDetail({ detail, studentRecordings }) {
 
   return (
     <div className="space-y-6">
-      {/* Fluency + Recording row */}
+      {/* Front and center: reading speed + recording playback */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <FluencySection detail={detail} />
         <RecordingSection
@@ -27,12 +28,8 @@ export default function ChapterReportDetail({ detail, studentRecordings }) {
         />
       </div>
 
-      {/* Recording history */}
-      {detail.phonemes.sessions?.length > 1 && (
-        <RecordingHistory sessions={detail.phonemes.sessions} />
-      )}
-
-      {/* Pronunciation assessment */}
+      {/* Front and center: pronunciation assessment (with click-to-show
+          word scores + transcript) */}
       {detail.assessment && (
         <div className="border border-gray-200 rounded-lg p-4 space-y-3">
           <div className="flex items-center gap-1.5">
@@ -52,17 +49,30 @@ export default function ChapterReportDetail({ detail, studentRecordings }) {
         </div>
       )}
 
-      {/* Phoneme data */}
-      {detail.phonemes.histogram.length > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <PhonemeHistogram phonemes={detail.phonemes.histogram} />
-          <PhonemeGrowthTable rows={detail.phonemes.growthTable} confusionTrends={detail.phonemes.confusionTrends} />
-        </div>
+      {/* Recording history underneath */}
+      {detail.phonemes.sessions?.length > 1 && (
+        <RecordingHistory sessions={detail.phonemes.sessions} />
       )}
 
-      {/* Re-recording confusion delta */}
+      {/* Phoneme accuracy — drill-down */}
+      {detail.phonemes.histogram.length > 0 && (
+        <CollapsibleSection title="Phoneme accuracy">
+          <PhonemeHistogram phonemes={detail.phonemes.histogram} />
+        </CollapsibleSection>
+      )}
+
+      {/* Phoneme growth — drill-down */}
+      {detail.phonemes.growthTable.length > 0 && (
+        <CollapsibleSection title="Phoneme growth">
+          <PhonemeGrowthTable rows={detail.phonemes.growthTable} confusionTrends={detail.phonemes.confusionTrends} />
+        </CollapsibleSection>
+      )}
+
+      {/* Phoneme progress (re-recording confusion delta) — drill-down */}
       {detail.phonemes.confusionTrends?.length > 0 && (
-        <ReRecordingDelta confusionTrends={detail.phonemes.confusionTrends} />
+        <CollapsibleSection title="Phoneme progress" subtitle="across re-recordings">
+          <ReRecordingDelta confusionTrends={detail.phonemes.confusionTrends} />
+        </CollapsibleSection>
       )}
 
       {/* Exercise results */}
@@ -520,8 +530,7 @@ function ReRecordingDelta({ confusionTrends }) {
   }
 
   return (
-    <div className="border border-gray-200 rounded-lg p-4 space-y-2">
-      <h3 className="text-sm font-semibold text-gray-700">Pronunciation Progress</h3>
+    <div className="space-y-2">
       <p className="text-[11px] text-gray-400">Confusion changes across re-recordings of this chapter</p>
       <div className="space-y-1">
         {active.map(ct => (

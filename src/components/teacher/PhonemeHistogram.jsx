@@ -13,7 +13,6 @@ export default function PhonemeHistogram({ phonemes, height = 120, barWidth = 22
 
   return (
     <div>
-      <span className="text-xs font-medium text-gray-500 mb-2 block">Phoneme Accuracy</span>
       <div className="overflow-x-auto">
         <svg width={svgWidth} height={height} className="overflow-visible">
           {/* Reference lines */}
