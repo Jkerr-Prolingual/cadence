@@ -623,6 +623,20 @@ create policy "Teachers read enrolled student recordings storage"
     )
   );
 
+create policy "Students delete own recordings"
+  on storage.objects for delete
+  using (
+    bucket_id = 'student-recordings'
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+create policy "Admins delete student recordings"
+  on storage.objects for delete
+  using (
+    bucket_id = 'student-recordings'
+    and public.is_admin()
+  );
+
 -- Text covers (public bucket)
 create policy "Anyone reads text covers"
   on storage.objects for select
