@@ -22,6 +22,7 @@ export default function ChapterReportDetail({ detail, studentRecordings }) {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <FluencySection detail={detail} />
         <RecordingSection
+          key={`${detail.studentId}:${detail.textId}`}
           studentId={detail.studentId}
           textId={detail.textId}
           recordings={studentRecordings}
@@ -45,7 +46,11 @@ export default function ChapterReportDetail({ detail, studentRecordings }) {
           <p className="text-xs text-gray-400">
             Assessed {formatRelativeDate(detail.assessment.processedAt)}
           </p>
-          <WordScoresLoader studentId={detail.studentId} textId={detail.textId} />
+          <WordScoresLoader
+            key={`${detail.studentId}:${detail.textId}`}
+            studentId={detail.studentId}
+            textId={detail.textId}
+          />
         </div>
       )}
 
@@ -156,6 +161,9 @@ function RecordingSection({ studentId, textId, recordings }) {
     setPlaying(true);
   }
 
+  // Pause playback when the section unmounts. The parent gives this component
+  // a key per recording, so switching chapters remounts it fresh — this
+  // cleanup fires on that remount and stops the previous chapter's audio.
   useEffect(() => {
     return () => {
       if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }

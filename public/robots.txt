@@ -1,0 +1,22 @@
+# relatoingles.com
+# Public marketing pages are crawlable; the gated app is not.
+
+User-agent: *
+Allow: /$
+Allow: /approach
+
+# App routes are login-gated SPA views (they render the same index.html
+# shell and client-redirect to login). Keep crawlers out so they aren't
+# indexed as thin duplicates of the landing page.
+Disallow: /login
+Disallow: /reset-password
+Disallow: /read
+Disallow: /flashcards
+Disallow: /exercises
+Disallow: /workshop
+Disallow: /teacher
+Disallow: /admin
+Disallow: /book/
+Disallow: /shadow/
+
+Sitemap: https://relatoingles.com/sitemap.xml
