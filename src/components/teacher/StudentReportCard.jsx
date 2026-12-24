@@ -12,7 +12,7 @@ export default function StudentReportCard({ report, onSelectChapter }) {
       {/* Global header strip */}
       <div className="bg-gray-50 border border-gray-200 rounded-lg px-4 py-3">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <Metric label="Books" value={global.booksCompleted} />
+          <Metric label="Books" value={global.booksEngaged} />
           <Metric label="Cards" value={`${global.totalCards} total · ${global.masteredCards} mastered`} />
           {global.overdueCards > 0 && (
             <Metric label="Overdue" value={global.overdueCards} warn />
@@ -37,12 +37,13 @@ export default function StudentReportCard({ report, onSelectChapter }) {
         </div>
       </div>
 
-      {/* Per-book cards */}
+      {/* Per-book cards, most recent first; newest expanded by default */}
       {books.length > 0 ? (
-        books.map(book => (
+        books.map((book, idx) => (
           <BookReportCard
             key={book.bookId}
             book={book}
+            defaultExpanded={idx === 0}
             onSelectChapter={onSelectChapter}
           />
         ))

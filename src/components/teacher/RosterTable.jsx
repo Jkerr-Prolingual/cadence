@@ -1,31 +1,44 @@
 import { useState } from 'react';
-import { accuracyColor } from '../../lib/reportUtils';
-import Sparkline from './Sparkline';
-import LeitnerMiniBar from './LeitnerMiniBar';
+import { accuracyColor, formatRelativeDate } from '../../lib/reportUtils';
+import SparkBars from './SparkBars';
 
 const COLUMNS = [
   { key: 'studentName', label: 'Student', align: 'left' },
-  { key: 'booksCompleted', label: 'Books', align: 'center' },
-  { key: 'assignmentsDone', label: 'Assignments', align: 'center' },
-  { key: 'avgWpm', label: 'WPM', align: 'left' },
-  { key: 'avgAccuracy', label: 'Accuracy', align: 'left' },
+  { key: 'lastActive', label: 'Last active', align: 'left' },
+  { key: 'bookTitle', label: 'Book', align: 'left' },
+  { key: 'wpm', label: 'WPM', align: 'left' },
+  { key: 'accuracy', label: 'Accuracy', align: 'left' },
+  { key: 'fluency', label: 'Fluency', align: 'left' },
   { key: 'weakPhonemes', label: 'Weak Phonemes', align: 'left' },
-  { key: 'totalCards', label: 'Cards', align: 'left' },
-  { key: 'exerciseAvg', label: 'Exercises', align: 'left' },
 ];
+
+const STALE_MS = 3 * 24 * 60 * 60 * 1000;
+
+function lastHeadline(values) {
+  if (!Array.isArray(values)) return -Infinity;
+  for (let i = values.length - 1; i >= 0; i--) {
+    if (values[i] != null) return values[i];
+  }
+  return -Infinity;
+}
 
 function sortValue(row, key) {
   if (key === 'weakPhonemes') return row.weakPhonemes.length;
-  if (key === 'booksCompleted' || key === 'assignmentsDone') {
-    const parts = row[key].split('/');
-    return parseInt(parts[0], 10);
-  }
-  return row[key] ?? -Infinity;
+  if (key === 'lastActive') return row.lastActiveTs ?? 0;
+  if (key === 'bookTitle') return row.bookTitle || '';
+  if (key === 'studentName') return row.studentName || '';
+  if (key === 'wpm') return lastHeadline(row.wpmValues);
+  if (key === 'accuracy') return lastHeadline(row.accuracyValues);
+  if (key === 'fluency') return lastHeadline(row.fluencyValues);
+  return -Infinity;
 }
 
 export default function RosterTable({ rows, onSelectStudent }) {
-  const [sortCol, setSortCol] = useState('studentName');
-  const [sortDir, setSortDir] = useState('asc');
+  const [sortCol, setSortCol] = useState('lastActive');
+  const [sortDir, setSortDir] = useState('desc');
+  // Capture render-time "now" once (useState initializer is the sanctioned
+  // place for an impure read) to flag students idle for 3+ days.
+  const [nowTs] = useState(() => Date.now());
 
   function handleSort(key) {
     if (sortCol === key) {
@@ -72,46 +85,43 @@ export default function RosterTable({ rows, onSelectStudent }) {
               <td className="px-3 py-2.5 font-medium text-gray-900 text-left whitespace-nowrap">
                 {row.studentName}
               </td>
-              <td className="px-3 py-2.5 text-gray-600 text-center tabular-nums">{row.booksCompleted}</td>
-              <td className="px-3 py-2.5 text-gray-600 text-center tabular-nums">{row.assignmentsDone}</td>
 
-              {/* WPM sparkline + median */}
-              <td className="px-3 py-2.5 text-left">
-                <span className="inline-flex items-center gap-2">
-                  <Sparkline values={row.wpmValues} color="#64748b" />
-                  <MedianBadge value={row.wpmDelta} show={row.wpmValues.length >= 2} />
-                </span>
+              {/* Last active */}
+              <td className="px-3 py-2.5 text-left whitespace-nowrap">
+                <LastActive
+                  ts={row.lastActiveTs}
+                  iso={row.lastActive}
+                  stale={row.lastActiveTs > 0 && nowTs - row.lastActiveTs > STALE_MS}
+                />
               </td>
 
-              {/* Accuracy sparkline */}
+              {/* Current book */}
               <td className="px-3 py-2.5 text-left">
-                <Sparkline values={row.accuracyValues} color="#64748b" showValue={row.avgAccuracy != null} />
-                {row.avgAccuracy != null && (
-                  <span className="text-xs text-gray-400 ml-0.5">%</span>
+                {row.bookTitle ? (
+                  <span className="text-gray-600 text-xs">{row.bookTitle}</span>
+                ) : (
+                  <span className="text-gray-300 text-xs">—</span>
                 )}
+              </td>
+
+              {/* WPM — neutral bars */}
+              <td className="px-3 py-2.5 text-left">
+                <SparkBars values={row.wpmValues} />
+              </td>
+
+              {/* Accuracy — colored bars */}
+              <td className="px-3 py-2.5 text-left">
+                <SparkBars values={row.accuracyValues} colorByAccuracy />
+              </td>
+
+              {/* Fluency — colored bars */}
+              <td className="px-3 py-2.5 text-left">
+                <SparkBars values={row.fluencyValues} colorByAccuracy />
               </td>
 
               {/* Weak phonemes */}
               <td className="px-3 py-2.5 text-left">
                 <WeakPhonemesBadges phonemes={row.weakPhonemes} />
-              </td>
-
-              {/* Leitner mini bar + validated count */}
-              <td className="px-3 py-2.5 text-left">
-                <span className="inline-flex items-center gap-2">
-                  <LeitnerMiniBar distribution={row.leitnerDistribution} />
-                  <span className="text-xs text-gray-400 tabular-nums" title="Cards for assigned chapters">
-                    {row.validatedCards}/{row.totalCards}
-                  </span>
-                </span>
-              </td>
-
-              {/* Exercise sparkline */}
-              <td className="px-3 py-2.5 text-left">
-                <Sparkline values={row.exerciseValues} color="#64748b" showValue={row.exerciseAvg != null} />
-                {row.exerciseAvg != null && (
-                  <span className="text-xs text-gray-400 ml-0.5">%</span>
-                )}
               </td>
             </tr>
           ))}
@@ -128,11 +138,12 @@ export default function RosterTable({ rows, onSelectStudent }) {
   );
 }
 
-function MedianBadge({ value, show }) {
-  if (!show || value == null) return null;
+function LastActive({ ts, iso, stale }) {
+  if (!ts) return <span className="text-gray-300 text-xs italic">never</span>;
   return (
-    <span className="inline-block px-1.5 py-0.5 rounded text-xs font-medium tabular-nums bg-gray-100 text-gray-600">
-      med {value}
+    <span className={`text-xs ${stale ? 'text-amber-600' : 'text-gray-600'}`}>
+      {formatRelativeDate(iso)}
+      {stale && <span className="ml-1" title="No activity in 3+ days">⚠</span>}
     </span>
   );
 }

@@ -11,6 +11,12 @@ function generateJoinCode() {
   return Math.random().toString(36).slice(2, 8).toUpperCase();
 }
 
+// In-app assignments are dormant: students look at the school LMS for what's
+// assigned, so the dashboard leads with engagement data instead. All the
+// assignment loading, components, and DB code are kept intact — flip this to
+// `true` to bring the Assignments tab back.
+const SHOW_ASSIGNMENTS = false;
+
 export default function TeacherDashboard() {
   const { user } = useAuth();
   const [classes, setClasses] = useState([]);
@@ -31,7 +37,7 @@ export default function TeacherDashboard() {
   const [activityLatest, setActivityLatest] = useState({});
   const [engagementWindow, setEngagementWindow] = useState(1);
   const [selectedClassId, setSelectedClassId] = useState(null);
-  const [activeTab, setActiveTab] = useState('assignments');
+  const [activeTab, setActiveTab] = useState('reports');
   const [showCreateClass, setShowCreateClass] = useState(false);
   const [showCreateAssignment, setShowCreateAssignment] = useState(false);
   const [newClassName, setNewClassName] = useState('');
@@ -282,31 +288,33 @@ export default function TeacherDashboard() {
 
         {selectedClass && (
           <>
-            {/* Tab toggle */}
-            <div className="flex gap-1 mb-6 border-b border-gray-200">
-              <button
-                onClick={() => setActiveTab('assignments')}
-                className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-                  activeTab === 'assignments'
-                    ? 'border-gray-900 text-gray-900'
-                    : 'border-transparent text-gray-400 hover:text-gray-600'
-                }`}
-              >
-                Assignments
-              </button>
-              <button
-                onClick={() => setActiveTab('reports')}
-                className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-                  activeTab === 'reports'
-                    ? 'border-gray-900 text-gray-900'
-                    : 'border-transparent text-gray-400 hover:text-gray-600'
-                }`}
-              >
-                Reports
-              </button>
-            </div>
+            {/* Tab toggle — only when assignments are enabled */}
+            {SHOW_ASSIGNMENTS && (
+              <div className="flex gap-1 mb-6 border-b border-gray-200">
+                <button
+                  onClick={() => setActiveTab('assignments')}
+                  className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+                    activeTab === 'assignments'
+                      ? 'border-gray-900 text-gray-900'
+                      : 'border-transparent text-gray-400 hover:text-gray-600'
+                  }`}
+                >
+                  Assignments
+                </button>
+                <button
+                  onClick={() => setActiveTab('reports')}
+                  className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+                    activeTab === 'reports'
+                      ? 'border-gray-900 text-gray-900'
+                      : 'border-transparent text-gray-400 hover:text-gray-600'
+                  }`}
+                >
+                  Reports
+                </button>
+              </div>
+            )}
 
-            {activeTab === 'assignments' && (
+            {SHOW_ASSIGNMENTS && activeTab === 'assignments' && (
               <div className="grid grid-cols-3 gap-6">
                 {/* Left column: class info & students */}
                 <div className="col-span-1 space-y-4">
@@ -347,20 +355,37 @@ export default function TeacherDashboard() {
               </div>
             )}
 
-            {activeTab === 'reports' && (
-              <ReportsTab
-                students={classStudents}
-                assignments={classAssignments}
-                allTexts={allTexts}
-                books={books}
-                fluencySessions={fluencySessions}
-                pronunciationAssessments={pronunciationAssessments}
-                phonemeSessions={phonemeSessions}
-                srsCards={srsCards}
-                exerciseResults={exerciseResults}
-                progress={progress}
-                studentRecordings={studentRecordings}
-              />
+            {(!SHOW_ASSIGNMENTS || activeTab === 'reports') && (
+              <>
+                {/* Class management (join code, roster, engagement) lives in a
+                    collapsible strip now that the Assignments tab is hidden. */}
+                {!SHOW_ASSIGNMENTS && (
+                  <ClassStrip cls={selectedClass} studentCount={classStudents.length}>
+                    <ClassInfoPanel
+                      cls={selectedClass}
+                      students={classStudents}
+                      studentEngagement={studentEngagement}
+                      lastActivity={lastActivityMap}
+                      engagementWindow={engagementWindow}
+                      onEngagementWindowChange={setEngagementWindow}
+                      onRemoveStudent={handleRemoveStudent}
+                      onDeleteClass={() => handleDeleteClass(selectedClass.id)}
+                    />
+                  </ClassStrip>
+                )}
+                <ReportsTab
+                  students={classStudents}
+                  allTexts={allTexts}
+                  books={books}
+                  fluencySessions={fluencySessions}
+                  pronunciationAssessments={pronunciationAssessments}
+                  phonemeSessions={phonemeSessions}
+                  srsCards={srsCards}
+                  exerciseResults={exerciseResults}
+                  studentRecordings={studentRecordings}
+                  lastActivity={lastActivityMap}
+                />
+              </>
             )}
           </>
         )}
@@ -368,7 +393,7 @@ export default function TeacherDashboard() {
         {!selectedClass && !showCreateClass && (
           <div className="text-center text-gray-400 py-16 border border-dashed border-gray-200 rounded-lg">
             <p className="text-lg">No classes yet</p>
-            <p className="text-sm mt-2">Create a class to start assigning texts to students</p>
+            <p className="text-sm mt-2">Create a class to start tracking student reading</p>
           </div>
         )}
       </div>
@@ -390,6 +415,30 @@ function formatLastActive(iso) {
     month: 'short', day: 'numeric', year: 'numeric',
     hour: 'numeric', minute: '2-digit',
   });
+}
+
+function ClassStrip({ cls, studentCount, children }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mb-6 border border-gray-200 rounded-lg overflow-hidden">
+      <button
+        onClick={() => setOpen(o => !o)}
+        className="w-full flex items-center justify-between px-4 py-2.5 bg-gray-50 hover:bg-gray-100 transition-colors"
+      >
+        <span className="flex items-center gap-3 text-sm min-w-0">
+          <span className="font-semibold text-gray-800 truncate">{cls.class_name}</span>
+          <span className="text-xs text-gray-500 whitespace-nowrap">
+            Join code <span className="font-mono font-semibold text-gray-700">{cls.class_code}</span>
+          </span>
+          <span className="text-xs text-gray-400 whitespace-nowrap">
+            {studentCount} student{studentCount !== 1 ? 's' : ''}
+          </span>
+        </span>
+        <span className="text-xs text-gray-400 whitespace-nowrap ml-3">{open ? 'Hide' : 'Manage'}</span>
+      </button>
+      {open && <div className="p-4 max-w-md">{children}</div>}
+    </div>
+  );
 }
 
 function ClassInfoPanel({ cls, students, studentEngagement, lastActivity, engagementWindow, onEngagementWindowChange, onRemoveStudent, onDeleteClass }) {

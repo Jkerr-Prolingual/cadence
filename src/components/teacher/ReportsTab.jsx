@@ -9,7 +9,6 @@ import ReportNavHeader from './ReportNavHeader';
 
 export default function ReportsTab({
   students,
-  assignments,
   allTexts,
   books,
   fluencySessions,
@@ -17,17 +16,15 @@ export default function ReportsTab({
   phonemeSessions,
   srsCards,
   exerciseResults,
-  progress,
   studentRecordings,
+  lastActivity,
 }) {
   const [selectedStudentId, setSelectedStudentId] = useState(null);
   const [selectedChapterId, setSelectedChapterId] = useState(null);
   const [bookFilter, setBookFilter] = useState(null);
-  const [dateRange, setDateRange] = useState({});
 
-  const { rosterRows, getStudentReport, getChapterDetail, assignedBookIds } = useReportData({
+  const { rosterRows, getStudentReport, getChapterDetail, engagedBookIds } = useReportData({
     students,
-    assignments,
     allTexts,
     books,
     fluencySessions,
@@ -35,9 +32,8 @@ export default function ReportsTab({
     phonemeSessions,
     srsCards,
     exerciseResults,
-    progress,
+    lastActivity,
     bookFilter,
-    dateRange,
   });
 
   const navigateStudent = (id) => { setSelectedStudentId(id); setSelectedChapterId(null); };
@@ -108,11 +104,9 @@ export default function ReportsTab({
       {!selectedStudentId && (
         <>
           <ReportFilters
-            books={books.filter(b => assignedBookIds.has(b.id))}
+            books={books.filter(b => engagedBookIds.has(b.id))}
             bookFilter={bookFilter}
             onBookFilterChange={setBookFilter}
-            dateRange={dateRange}
-            onDateRangeChange={setDateRange}
           />
           <RosterTable
             rows={rosterRows}

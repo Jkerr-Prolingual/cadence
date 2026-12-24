@@ -12,7 +12,6 @@ const WEAK_PHONEME_MIN_SESSIONS = 1;
 
 export default function useReportData({
   students,
-  assignments,
   allTexts,
   books,
   fluencySessions,
@@ -20,9 +19,8 @@ export default function useReportData({
   phonemeSessions,
   srsCards,
   exerciseResults,
-  progress,
+  lastActivity,
   bookFilter,
-  dateRange,
 }) {
   const textBookMap = useMemo(() => {
     const map = {};
@@ -52,155 +50,108 @@ export default function useReportData({
     return map;
   }, [books]);
 
-  const filteredAssignments = useMemo(() => {
-    let filtered = assignments;
-    if (bookFilter) {
-      const chapterIds = new Set((bookChapters[bookFilter] || []).map(t => t.id));
-      filtered = filtered.filter(a => chapterIds.has(a.textId));
-    }
-    if (dateRange?.start) {
-      filtered = filtered.filter(a => {
-        const d = a.dueDate || a.createdAt;
-        return d && d >= dateRange.start;
-      });
-    }
-    if (dateRange?.end) {
-      filtered = filtered.filter(a => {
-        const d = a.dueDate || a.createdAt;
-        return d && d <= dateRange.end;
-      });
-    }
-    return filtered;
-  }, [assignments, bookFilter, bookChapters, dateRange]);
-
-  const assignedTextIds = useMemo(() => {
-    if (bookFilter) {
-      return new Set((bookChapters[bookFilter] || []).map(t => t.id));
-    }
-    return new Set(allTexts.map(t => t.id));
-  }, [bookFilter, bookChapters, allTexts]);
-
-  const assignmentDateByText = useMemo(() => {
+  // Every dated engagement event, per student: reading sessions, pronunciation
+  // assessments, phoneme sessions, and exercises. This replaces the old
+  // assignment-based scoping — a book/chapter is "in scope" when the student
+  // has actually engaged with it.
+  const engagementByStudent = useMemo(() => {
     const map = {};
-    for (const a of filteredAssignments) {
-      if (!map[a.textId] || a.createdAt < map[a.textId]) {
-        map[a.textId] = a.createdAt;
+    const push = (uid, textId, date) => {
+      if (!uid || !textId) return;
+      if (!map[uid]) map[uid] = [];
+      map[uid].push({ textId, date: date || null });
+    };
+    for (const f of fluencySessions) push(f.user_id, f.text_id, f.session_date);
+    for (const a of pronunciationAssessments) push(a.user_id, a.text_id, a.processed_at);
+    for (const ps of phonemeSessions) push(ps.user_id, ps.text_id, ps.session_date);
+    for (const er of exerciseResults || []) push(er.user_id, er.text_id, er.completed_at);
+    return map;
+  }, [fluencySessions, pronunciationAssessments, phonemeSessions, exerciseResults]);
+
+  // Books any enrolled student has engaged with (drives the book selector).
+  const engagedBookIds = useMemo(() => {
+    const ids = new Set();
+    for (const uid of Object.keys(engagementByStudent)) {
+      for (const e of engagementByStudent[uid]) {
+        const b = textBookMap[e.textId];
+        if (b) ids.add(b);
       }
     }
-    return map;
-  }, [filteredAssignments]);
-
-  const assignedBookIds = useMemo(() => {
-    const ids = new Set();
-    for (const textId of assignedTextIds) {
-      const bookId = textBookMap[textId];
-      if (bookId) ids.add(bookId);
-    }
     return ids;
-  }, [assignedTextIds, textBookMap]);
+  }, [engagementByStudent, textBookMap]);
+
+  // Most recent engagement date per book, for one student (sorted desc keys).
+  const bookRecencyFor = useCallback((sid) => {
+    const latest = {};
+    for (const e of engagementByStudent[sid] || []) {
+      const b = textBookMap[e.textId];
+      if (!b || !e.date) continue;
+      if (!latest[b] || e.date > latest[b]) latest[b] = e.date;
+    }
+    return latest;
+  }, [engagementByStudent, textBookMap]);
+
+  // The student's current book = the book of their most recent engagement.
+  const currentBookFor = useCallback((sid) => {
+    const latest = bookRecencyFor(sid);
+    let best = null;
+    let bestDate = '';
+    for (const [b, d] of Object.entries(latest)) {
+      if (d > bestDate) { bestDate = d; best = b; }
+    }
+    return best;
+  }, [bookRecencyFor]);
 
   const rosterRows = useMemo(() => {
     return students.map(student => {
       const sid = student.id;
+      const bookId = bookFilter || currentBookFor(sid);
+      const chapters = bookId ? (bookChapters[bookId] || []) : [];
+      const chapterIds = new Set(chapters.map(c => c.id));
 
-      const studentAssessments = pronunciationAssessments.filter(
-        a => a.user_id === sid && assignedTextIds.has(a.text_id)
+      const paByText = mostRecentByTextIdMap(
+        pronunciationAssessments.filter(a => a.user_id === sid),
+        'processed_at'
       );
-      const latestAccByText = mostRecentByTextId(studentAssessments, 'processed_at');
-      const accuracyValues = sortByChapterOrder(latestAccByText, allTexts).map(a => Math.round(a.overall_accuracy));
-      const avgAccuracy = accuracyValues.length > 0 ? Math.round(accuracyValues.reduce((a, b) => a + b, 0) / accuracyValues.length) : null;
+      const flByText = mostRecentByTextIdMap(
+        fluencySessions.filter(f => f.user_id === sid),
+        'session_date'
+      );
 
-      const wpmByText = {};
-      for (const a of latestAccByText) {
-        if (a.wpm != null) wpmByText[a.text_id] = a.wpm;
+      const wpmValues = [];
+      const accuracyValues = [];
+      const fluencyValues = [];
+      for (const ch of chapters) {
+        const pa = paByText[ch.id];
+        const fl = flByText[ch.id];
+        const wpm = pa?.wpm ?? fl?.wpm ?? null;
+        wpmValues.push(wpm != null ? Math.round(wpm) : null);
+        accuracyValues.push(pa?.overall_accuracy != null ? Math.round(pa.overall_accuracy) : null);
+        fluencyValues.push(pa?.azure_fluency_score != null ? Math.round(pa.azure_fluency_score) : null);
       }
-      const studentFluency = fluencySessions.filter(
-        f => f.user_id === sid && assignedTextIds.has(f.text_id)
-      );
-      for (const f of studentFluency) {
-        if (!(f.text_id in wpmByText) && f.wpm != null) wpmByText[f.text_id] = f.wpm;
-      }
-      const wpmEntries = Object.entries(wpmByText).map(([text_id, wpm]) => ({ text_id, wpm }));
-      const wpmValues = sortByChapterOrder(wpmEntries, allTexts).map(e => e.wpm);
-      const wpmDelta = median(wpmValues);
-      const avgWpm = wpmValues.length > 0 ? Math.round(wpmValues.reduce((a, b) => a + b, 0) / wpmValues.length) : null;
 
       const studentPhonemes = phonemeSessions.filter(
-        ps => ps.user_id === sid && assignedTextIds.has(ps.text_id)
+        ps => ps.user_id === sid && chapterIds.has(ps.text_id)
       );
       const weakPhonemes = computeWeakPhonemes(studentPhonemes);
 
-      const studentCards = (srsCards || []).filter(c => c.user_id === sid);
-      const totalCards = studentCards.length;
-      const masteredCards = studentCards.filter(c => (c.leitner_box || 1) >= 4).length;
-      const validatedCards = studentCards.filter(c => {
-        if (!c.text_id || !assignedTextIds.has(c.text_id)) return false;
-        const assignDate = assignmentDateByText[c.text_id];
-        if (!assignDate || !c.added_date) return true;
-        return c.added_date >= assignDate;
-      }).length;
-      const now = new Date();
-      const overdueCards = studentCards.filter(c => c.next_review_date && new Date(c.next_review_date) <= now).length;
-      const lastReviewDate = studentCards.reduce((latest, c) => {
-        if (!c.last_review_date) return latest;
-        return !latest || c.last_review_date > latest ? c.last_review_date : latest;
-      }, null);
-      const leitnerDistribution = [0, 0, 0, 0, 0];
-      for (const c of studentCards) {
-        const box = (c.leitner_box || 1) - 1;
-        if (box >= 0 && box < 5) leitnerDistribution[box]++;
-      }
-
-      const studentExercises = (exerciseResults || []).filter(
-        er => er.user_id === sid && assignedTextIds.has(er.text_id)
-      );
-      const exerciseValues = sortByChapterOrder(studentExercises, allTexts).map(
-        er => er.total > 0 ? Math.round((er.score / er.total) * 100) : 0
-      );
-      const exerciseAvg = exerciseValues.length > 0 ? Math.round(exerciseValues.reduce((a, b) => a + b, 0) / exerciseValues.length) : null;
-
-      const totalAssignments = filteredAssignments.length;
-      const completedAssignments = filteredAssignments.filter(a => {
-        const p = (progress || []).find(pr => pr.assignmentId === a.id && pr.studentId === sid);
-        if (!p?.completed) return false;
-        const taskKeys = Object.keys(a.tasks || {}).filter(k => a.tasks[k]);
-        return taskKeys.every(k => p.completed[k]);
-      }).length;
-
-      const assignedBookList = Object.keys(bookChapters).filter(id => assignedBookIds.has(id));
-      const totalBooks = assignedBookList.length;
-      const completedBooks = assignedBookList.filter(bookId => {
-        const chapters = bookChapters[bookId].filter(ch => assignedTextIds.has(ch.id));
-        return chapters.length > 0 && chapters.every(ch => {
-          const hasSession = studentFluency.some(f => f.text_id === ch.id) ||
-            studentAssessments.some(a => a.text_id === ch.id) ||
-            studentExercises.some(er => er.text_id === ch.id);
-          return hasSession;
-        });
-      }).length;
+      const lastActiveIso = lastActivity?.[sid] || null;
+      const lastActiveTs = lastActiveIso ? new Date(lastActiveIso).getTime() : 0;
 
       return {
         studentId: sid,
         studentName: student.name,
-        booksCompleted: `${completedBooks}/${totalBooks}`,
-        assignmentsDone: `${completedAssignments}/${totalAssignments}`,
-        avgWpm,
+        bookId,
+        bookTitle: bookId ? (bookMap[bookId]?.title || bookId) : null,
         wpmValues,
-        wpmDelta,
-        avgAccuracy,
         accuracyValues,
+        fluencyValues,
         weakPhonemes,
-        totalCards,
-        validatedCards,
-        masteredCards,
-        overdueCards,
-        lastReviewDate,
-        leitnerDistribution,
-        exerciseAvg,
-        exerciseValues,
+        lastActive: lastActiveIso,
+        lastActiveTs,
       };
     });
-  }, [students, filteredAssignments, assignedTextIds, assignedBookIds, assignmentDateByText, fluencySessions, pronunciationAssessments, phonemeSessions, srsCards, exerciseResults, progress, allTexts, bookChapters]);
+  }, [students, bookFilter, currentBookFor, bookChapters, bookMap, pronunciationAssessments, fluencySessions, phonemeSessions, lastActivity]);
 
   const getStudentReport = useCallback((studentId) => {
     const student = students.find(s => s.id === studentId);
@@ -223,130 +174,120 @@ export default function useReportData({
       if (box >= 0 && box < 5) globalLeitner[box]++;
     }
 
-    const allStudentPhonemes = phonemeSessions.filter(
-      ps => ps.user_id === sid && assignedTextIds.has(ps.text_id)
-    );
+    const allStudentPhonemes = phonemeSessions.filter(ps => ps.user_id === sid);
     const globalWeak = computeWeakPhonemes(allStudentPhonemes);
 
-    const assignedBookList = Object.keys(bookChapters).filter(id => assignedBookIds.has(id));
-    const totalBooks = assignedBookList.length;
-    const completedBookCount = assignedBookList.filter(bookId => {
-      const chapters = bookChapters[bookId].filter(ch => assignedTextIds.has(ch.id));
-      return chapters.length > 0 && chapters.every(ch => {
-        const fl = fluencySessions.some(f => f.user_id === sid && f.text_id === ch.id);
-        const pa = pronunciationAssessments.some(a => a.user_id === sid && a.text_id === ch.id);
-        const ex = (exerciseResults || []).some(er => er.user_id === sid && er.text_id === ch.id);
-        return fl || pa || ex;
-      });
-    }).length;
+    // Books the student has engaged with, most recent first.
+    const recency = bookRecencyFor(sid);
+    const engagedBookList = Object.keys(recency)
+      .filter(bookId => bookMap[bookId] && bookChapters[bookId])
+      .sort((a, b) => (recency[b] || '').localeCompare(recency[a] || ''));
 
-    const bookReports = assignedBookList
-      .filter(bookId => bookMap[bookId])
-      .map(bookId => {
-        const chapters = bookChapters[bookId];
-        const chapterTextIds = new Set(chapters.map(ch => ch.id));
-        const assignedChapterIds = chapters.filter(ch => assignedTextIds.has(ch.id));
+    const bookReports = engagedBookList.map(bookId => {
+      const chapters = bookChapters[bookId];
+      const chapterTextIds = new Set(chapters.map(ch => ch.id));
 
-        const chapterAssessments = pronunciationAssessments.filter(
-          a => a.user_id === sid && chapterTextIds.has(a.text_id) && assignedTextIds.has(a.text_id)
-        );
-        const latestAcc = mostRecentByTextId(chapterAssessments, 'processed_at');
-        const accSorted = sortByChapterOrder(latestAcc, allTexts);
-        const accValues = accSorted.map(a => Math.round(a.overall_accuracy));
-        const accLabels = accSorted.map(a => chapterLabel(a.text_id, chapters));
+      const chapterAssessments = pronunciationAssessments.filter(
+        a => a.user_id === sid && chapterTextIds.has(a.text_id)
+      );
+      const latestAcc = mostRecentByTextId(chapterAssessments, 'processed_at');
+      const accSorted = sortByChapterOrder(latestAcc, allTexts);
+      const accValues = accSorted.map(a => Math.round(a.overall_accuracy));
+      const accLabels = accSorted.map(a => chapterLabel(a.text_id, chapters));
 
-        const bookWpmByText = {};
-        for (const a of latestAcc) {
-          if (a.wpm != null) bookWpmByText[a.text_id] = a.wpm;
-        }
-        const chapterFluency = fluencySessions.filter(
-          f => f.user_id === sid && chapterTextIds.has(f.text_id) && assignedTextIds.has(f.text_id)
-        );
-        for (const f of chapterFluency) {
-          if (!(f.text_id in bookWpmByText) && f.wpm != null) bookWpmByText[f.text_id] = f.wpm;
-        }
-        const wpmEntries = Object.entries(bookWpmByText).map(([text_id, wpm]) => ({ text_id, wpm }));
-        const wpmSorted = sortByChapterOrder(wpmEntries, allTexts);
-        const wpmValues = wpmSorted.map(e => e.wpm);
-        const wpmLabels = wpmSorted.map(e => chapterLabel(e.text_id, chapters));
+      const bookWpmByText = {};
+      for (const a of latestAcc) {
+        if (a.wpm != null) bookWpmByText[a.text_id] = a.wpm;
+      }
+      const chapterFluency = fluencySessions.filter(
+        f => f.user_id === sid && chapterTextIds.has(f.text_id)
+      );
+      for (const f of chapterFluency) {
+        if (!(f.text_id in bookWpmByText) && f.wpm != null) bookWpmByText[f.text_id] = f.wpm;
+      }
+      const wpmEntries = Object.entries(bookWpmByText).map(([text_id, wpm]) => ({ text_id, wpm }));
+      const wpmSorted = sortByChapterOrder(wpmEntries, allTexts);
+      const wpmValues = wpmSorted.map(e => e.wpm);
+      const wpmLabels = wpmSorted.map(e => chapterLabel(e.text_id, chapters));
 
-        const fluencyValues = accSorted.map(a => a.azure_fluency_score != null ? Math.round(a.azure_fluency_score) : null).filter(v => v != null);
-        const fluencyLabels = accSorted.filter(a => a.azure_fluency_score != null).map(a => chapterLabel(a.text_id, chapters));
+      const fluencyValues = accSorted.map(a => a.azure_fluency_score != null ? Math.round(a.azure_fluency_score) : null).filter(v => v != null);
+      const fluencyLabels = accSorted.filter(a => a.azure_fluency_score != null).map(a => chapterLabel(a.text_id, chapters));
 
-        const chapterPhonemes = allStudentPhonemes.filter(ps => chapterTextIds.has(ps.text_id));
-        const phonemeHistogram = computePhonemeHistogram(chapterPhonemes);
-        const phonemeGrowth = computePhonemeGrowth(chapterPhonemes);
-        const confusionTrends = computeConfusionTrends(chapterPhonemes);
+      const chapterPhonemes = allStudentPhonemes.filter(ps => chapterTextIds.has(ps.text_id));
+      const phonemeHistogram = computePhonemeHistogram(chapterPhonemes);
+      const phonemeGrowth = computePhonemeGrowth(chapterPhonemes);
+      const confusionTrends = computeConfusionTrends(chapterPhonemes);
 
-        const chapterExercises = (exerciseResults || []).filter(
-          er => er.user_id === sid && chapterTextIds.has(er.text_id) && assignedTextIds.has(er.text_id)
-        );
-        const exSorted = sortByChapterOrder(chapterExercises, allTexts);
-        const exValues = exSorted.map(er => er.total > 0 ? Math.round((er.score / er.total) * 100) : 0);
-        const exLabels = exSorted.map(er => chapterLabel(er.text_id, chapters));
-        const exAvg = exValues.length > 0 ? Math.round(exValues.reduce((a, b) => a + b, 0) / exValues.length) : 0;
+      const chapterExercises = (exerciseResults || []).filter(
+        er => er.user_id === sid && chapterTextIds.has(er.text_id)
+      );
+      const exSorted = sortByChapterOrder(chapterExercises, allTexts);
+      const exValues = exSorted.map(er => er.total > 0 ? Math.round((er.score / er.total) * 100) : 0);
+      const exLabels = exSorted.map(er => chapterLabel(er.text_id, chapters));
+      const exAvg = exValues.length > 0 ? Math.round(exValues.reduce((a, b) => a + b, 0) / exValues.length) : 0;
 
-        const bookCards = studentCards.filter(c => chapterTextIds.has(c.text_id));
-        const bookLeitner = [0, 0, 0, 0, 0];
-        for (const c of bookCards) {
-          const box = (c.leitner_box || 1) - 1;
-          if (box >= 0 && box < 5) bookLeitner[box]++;
-        }
+      const bookCards = studentCards.filter(c => chapterTextIds.has(c.text_id));
+      const bookLeitner = [0, 0, 0, 0, 0];
+      for (const c of bookCards) {
+        const box = (c.leitner_box || 1) - 1;
+        if (box >= 0 && box < 5) bookLeitner[box]++;
+      }
 
-        return {
-          bookId,
-          bookTitle: bookMap[bookId]?.title || bookId,
-          chapters: assignedChapterIds.map(ch => ({
-            textId: ch.id,
-            label: ch.title || `Ch ${(ch.chapter_order ?? 0) + 1}`,
-            chapterOrder: ch.chapter_order ?? 0,
+      return {
+        bookId,
+        bookTitle: bookMap[bookId]?.title || bookId,
+        lastActive: recency[bookId] || null,
+        chapters: chapters.map(ch => ({
+          textId: ch.id,
+          label: ch.title || `Ch ${(ch.chapter_order ?? 0) + 1}`,
+          chapterOrder: ch.chapter_order ?? 0,
+        })),
+        wpm: {
+          values: wpmValues,
+          labels: wpmLabels,
+          median: median(wpmValues),
+        },
+        accuracy: {
+          values: accValues,
+          labels: accLabels,
+          median: median(accValues),
+        },
+        fluency: {
+          values: fluencyValues,
+          labels: fluencyLabels,
+          median: median(fluencyValues),
+        },
+        phonemes: {
+          histogram: phonemeHistogram,
+          growthTable: phonemeGrowth,
+          confusionTrends,
+        },
+        exercises: {
+          values: exValues,
+          labels: exLabels,
+          bookAvg: exAvg,
+        },
+        flashcards: {
+          total: bookCards.length,
+          mastered: bookCards.filter(c => (c.leitner_box || 1) >= 4).length,
+          overdue: bookCards.filter(c => c.next_review_date && new Date(c.next_review_date) <= now).length,
+          distribution: bookLeitner,
+          cards: bookCards.map(c => ({
+            word: c.word,
+            box: c.leitner_box || 1,
+            cefr: c.cefr,
+            lastReview: c.last_review_date,
+            overdue: c.next_review_date && new Date(c.next_review_date) <= now,
           })),
-          wpm: {
-            values: wpmValues,
-            labels: wpmLabels,
-            median: median(wpmValues),
-          },
-          accuracy: {
-            values: accValues,
-            labels: accLabels,
-            median: median(accValues),
-          },
-          fluency: {
-            values: fluencyValues,
-            labels: fluencyLabels,
-            median: median(fluencyValues),
-          },
-          phonemes: {
-            histogram: phonemeHistogram,
-            growthTable: phonemeGrowth,
-            confusionTrends,
-          },
-          exercises: {
-            values: exValues,
-            labels: exLabels,
-            bookAvg: exAvg,
-          },
-          flashcards: {
-            total: bookCards.length,
-            mastered: bookCards.filter(c => (c.leitner_box || 1) >= 4).length,
-            overdue: bookCards.filter(c => c.next_review_date && new Date(c.next_review_date) <= now).length,
-            distribution: bookLeitner,
-            cards: bookCards.map(c => ({
-              word: c.word,
-              box: c.leitner_box || 1,
-              cefr: c.cefr,
-              lastReview: c.last_review_date,
-              overdue: c.next_review_date && new Date(c.next_review_date) <= now,
-            })),
-          },
-        };
-      });
+        },
+      };
+    });
 
     return {
       studentId: sid,
       studentName: student.name,
       global: {
-        booksCompleted: `${completedBookCount}/${totalBooks}`,
+        booksEngaged: String(engagedBookList.length),
         totalCards,
         masteredCards,
         overdueCards,
@@ -356,7 +297,7 @@ export default function useReportData({
       },
       books: bookReports,
     };
-  }, [students, srsCards, phonemeSessions, fluencySessions, pronunciationAssessments, exerciseResults, assignedTextIds, assignedBookIds, bookChapters, bookMap, allTexts]);
+  }, [students, srsCards, phonemeSessions, fluencySessions, pronunciationAssessments, exerciseResults, bookRecencyFor, bookChapters, bookMap, allTexts]);
 
   const getChapterDetail = useCallback((studentId, textId) => {
     const student = students.find(s => s.id === studentId);
@@ -458,7 +399,7 @@ export default function useReportData({
     };
   }, [students, allTexts, fluencySessions, pronunciationAssessments, phonemeSessions, exerciseResults, srsCards]);
 
-  return { rosterRows, getStudentReport, getChapterDetail, assignedBookIds };
+  return { rosterRows, getStudentReport, getChapterDetail, engagedBookIds };
 }
 
 function mostRecentByTextId(sessions, dateField) {
@@ -470,6 +411,18 @@ function mostRecentByTextId(sessions, dateField) {
     }
   }
   return Object.values(map);
+}
+
+function mostRecentByTextIdMap(sessions, dateField) {
+  const map = {};
+  for (const s of sessions) {
+    if (!s.text_id) continue;
+    const existing = map[s.text_id];
+    if (!existing || (s[dateField] && (!existing[dateField] || s[dateField] > existing[dateField]))) {
+      map[s.text_id] = s;
+    }
+  }
+  return map;
 }
 
 function sortByChapterOrder(items, allTexts) {

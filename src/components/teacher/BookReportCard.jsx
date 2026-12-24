@@ -6,8 +6,8 @@ import LeitnerMiniBar from './LeitnerMiniBar';
 import { cefrColor } from '../../lib/wordUtils';
 import { formatRelativeDate } from '../../lib/reportUtils';
 
-export default function BookReportCard({ book, onSelectChapter }) {
-  const [expanded, setExpanded] = useState(true);
+export default function BookReportCard({ book, onSelectChapter, defaultExpanded = true }) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [showCards, setShowCards] = useState(false);
 
   return (
@@ -22,6 +22,9 @@ export default function BookReportCard({ book, onSelectChapter }) {
           <span className="text-xs text-gray-400">
             {book.chapters.length} chapter{book.chapters.length !== 1 ? 's' : ''}
           </span>
+          {book.lastActive && (
+            <span className="text-xs text-gray-400">· last read {formatRelativeDate(book.lastActive)}</span>
+          )}
         </div>
         <span className="text-gray-400 text-xs">{expanded ? '▾' : '▸'}</span>
       </button>
