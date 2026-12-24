@@ -62,7 +62,7 @@ export default function TextDisplay({
   }, [text]);
 
   const glossMap = useMemo(() => {
-    if (!syntaxGlosses || !translationMode) return new Map();
+    if (!syntaxGlosses) return new Map();
     const allWords = [];
     for (const tokens of paragraphs) {
       for (const t of tokens) {
@@ -104,7 +104,7 @@ export default function TextDisplay({
       }
     }
     return map;
-  }, [paragraphs, syntaxGlosses, translationMode]);
+  }, [paragraphs, syntaxGlosses]);
 
   const glossSequence = useMemo(() => {
     if (!translationMode) return new Map();
@@ -201,7 +201,10 @@ export default function TextDisplay({
     }
     const glossEntry = glossMap.get(token.wordIdx);
     const syntaxGloss = glossEntry ? glossEntry.gloss : null;
-    onWordClick({ ...token, sentence, particle, structure, syntaxGloss }, { x: rect.left, y: rect.bottom + 4 });
+    const glossRange = glossEntry
+      ? { firstWordIdx: glossEntry.firstWordIdx, lastWordIdx: glossEntry.lastWordIdx }
+      : null;
+    onWordClick({ ...token, sentence, particle, structure, syntaxGloss, glossRange }, { x: rect.left, y: rect.bottom + 4 });
   }, [onWordClick, paragraphs, particleMap, structureMap, glossMap, wordsByIdx]);
 
   const sentenceGroups = useMemo(() => {
@@ -366,7 +369,7 @@ export default function TextDisplay({
             }
 
             function pushElement(el, wordIdx) {
-              const entry = wordIdx != null ? glossMap.get(wordIdx) : null;
+              const entry = (translationMode && wordIdx != null) ? glossMap.get(wordIdx) : null;
               if (entry) {
                 if (activeGlossEntry && activeGlossEntry !== entry) flushGloss();
                 activeGlossEntry = entry;
@@ -407,7 +410,7 @@ export default function TextDisplay({
                 }
                 if (showStructures) {
                   const pColor = cefrColor(pg.cefr);
-                  const inGloss = glossMap.has(pg.wordIndices[0]);
+                  const inGloss = translationMode && glossMap.has(pg.wordIndices[0]);
                   const particleEl = (
                     <span
                       key={`p-${pg.wordIndices[0]}`}
@@ -427,7 +430,7 @@ export default function TextDisplay({
                     if (t.type === 'punct') {
                       pushElement(<span key={t.tIdx}>{t.raw}</span>, null);
                     } else {
-                      pushElement(renderWord(t, false, glossMap.has(t.wordIdx)), t.wordIdx);
+                      pushElement(renderWord(t, false, translationMode && glossMap.has(t.wordIdx)), t.wordIdx);
                     }
                   }
                 }
@@ -435,7 +438,7 @@ export default function TextDisplay({
                 const sg = structureMap.get(token.wordIdx);
                 const sLevel = sg.override_cefr || egpLookup[sg.egp_id]?.level;
                 const sColor = cefrColor(sLevel);
-                const inGloss = glossMap.has(token.wordIdx);
+                const inGloss = translationMode && glossMap.has(token.wordIdx);
                 const structEl = (
                   <span
                     key={`s-${token.wordIdx}`}
@@ -449,7 +452,7 @@ export default function TextDisplay({
                 pushElement(structEl, token.wordIdx);
                 ti++;
               } else {
-                pushElement(renderWord(token, false, glossMap.has(token.wordIdx)), token.wordIdx);
+                pushElement(renderWord(token, false, translationMode && glossMap.has(token.wordIdx)), token.wordIdx);
                 ti++;
               }
             }

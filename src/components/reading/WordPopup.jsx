@@ -37,20 +37,24 @@ function SpeakButton({ text, lang }) {
   );
 }
 
-export default function WordPopup({ word, cefr, lemma, via, position, onClose, onResumeAudio, onAddFlashcard, particle, manifest, structure, syntaxGloss, l1 = 'es', l2 = 'en', assessmentInfo = null, toolSet = null, onNavigatePrev = null, onNavigateNext = null, fromNav = false }) {
+export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAudio, onAddFlashcard, particle, manifest, structure, syntaxGloss, l1 = 'es', l2 = 'en', assessmentInfo = null, toolSet = null, onNavigatePrev = null, onNavigateNext = null, translationMode = false, sentence = null, hasSentenceAudio = false, sentencePlayMode = null, isPlaying = false, onListenSentence = null, onLoopSentence = null, onStopSentence = null }) {
   const popupRef = useRef(null);
-  const [adjusted, setAdjusted] = useState(position);
-  const [view, setView] = useState(syntaxGloss ? 'gloss' : particle ? 'particle' : structure ? 'structure' : 'word');
+  // Below the panel breakpoint (1024px) the popup is a bottom sheet; at/above it docks as a right panel.
+  const [isNarrow, setIsNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1024);
+  const defaultView = () => {
+    if (structure && !particle && !syntaxGloss) return 'structure';
+    if (translationMode && syntaxGloss) return 'gloss';
+    if (particle) return 'particle';
+    return 'word';
+  };
+  const [view, setView] = useState(defaultView);
   const [structureDrillDown, setStructureDrillDown] = useState(false);
   const [activePhoneme, setActivePhoneme] = useState(null);
   const [mwAudioUrl, setMwAudioUrl] = useState(null);
   const [showVideo, setShowVideo] = useState(null);
-  const [isDragging, setIsDragging] = useState(false);
-  const dragStartRef = useRef(null);
-  const userDraggedRef = useRef(false);
 
   useEffect(() => {
-    setView(syntaxGloss ? 'gloss' : particle ? 'particle' : structure ? 'structure' : 'word');
+    setView(defaultView());
     setStructureDrillDown(false);
     setActivePhoneme(null);
     setShowVideo(null);
@@ -66,6 +70,8 @@ export default function WordPopup({ word, cefr, lemma, via, position, onClose, o
   useEffect(() => {
     function handleClickOutside(e) {
       if (popupRef.current && !popupRef.current.contains(e.target)) {
+        // A click on another word will replace the popup — don't close/reopen (avoids panel flicker).
+        if (e.target.closest?.('[data-widx]')) return;
         onClose();
       }
     }
@@ -83,96 +89,16 @@ export default function WordPopup({ word, cefr, lemma, via, position, onClose, o
   }, [onClose]);
 
   useEffect(() => {
-    if (!fromNav) userDraggedRef.current = false;
-  }, [position, fromNav]);
-
-  function handleDragStart(e) {
-    if (e.target.closest('button')) return;
-    if (window.innerWidth < 640) return;
-    e.preventDefault();
-    const el = popupRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    setIsDragging(true);
-    dragStartRef.current = {
-      offsetX: e.clientX - rect.left,
-      offsetY: e.clientY - rect.top,
-    };
-  }
-
-  useEffect(() => {
-    if (!isDragging) return;
-    function handleMove(e) {
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      const el = popupRef.current;
-      const w = el?.offsetWidth || 320;
-      let x = e.clientX - dragStartRef.current.offsetX;
-      let y = e.clientY - dragStartRef.current.offsetY;
-      x = Math.max(-w + 40, Math.min(x, vw - 40));
-      y = Math.max(0, Math.min(y, vh - 40));
-      setAdjusted({ x, y });
-    }
-    function handleUp() {
-      setIsDragging(false);
-      userDraggedRef.current = true;
-    }
-    document.addEventListener('mousemove', handleMove);
-    document.addEventListener('mouseup', handleUp);
-    return () => {
-      document.removeEventListener('mousemove', handleMove);
-      document.removeEventListener('mouseup', handleUp);
-    };
-  }, [isDragging]);
+    function onResize() { setIsNarrow(window.innerWidth < 1024); }
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   function handleContentClick(e) {
     if (e.target.closest('button, a, [data-no-close]')) return;
     if (window.getSelection()?.toString()) return;
     onClose();
   }
-
-  const isShadowSheet = toolSet === 'shadow' && assessmentInfo;
-
-  useEffect(() => {
-    if (!popupRef.current || !position) return;
-    if (userDraggedRef.current) return;
-
-    const el = popupRef.current;
-    const rect = el.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.visualViewport?.height || window.innerHeight;
-    const pad = 8;
-    const isMobile = vw < 640;
-
-    if (isShadowSheet) {
-      if (isMobile) {
-        setAdjusted({ x: 0, bottom: 0, isMobileSheet: true });
-      } else {
-        let x = Math.round((vw - rect.width) / 2);
-        if (x < pad) x = pad;
-        let y = vh - rect.height - pad;
-        if (y < pad) y = pad;
-        setAdjusted({ x, y });
-      }
-      return;
-    }
-
-    if (isMobile) {
-      setAdjusted({ x: 0, bottom: 0, isMobileSheet: true });
-      return;
-    }
-
-    let { x, y } = position;
-    if (x + rect.width > vw - pad) {
-      x = vw - rect.width - pad;
-    }
-    if (x < pad) x = pad;
-    if (y + rect.height > vh - pad) {
-      y = position.y - rect.height - 8;
-    }
-    if (y < pad) y = pad;
-    setAdjusted({ x, y });
-  }, [position, view, structureDrillDown, syntaxGloss, activePhoneme, isShadowSheet]);
 
   const l1Dict = getL1Dict(l1, l2);
   const l1Label = l1 === 'en' ? getL1Label('es') : getL1Label(l1);
@@ -520,27 +446,94 @@ export default function WordPopup({ word, cefr, lemma, via, position, onClose, o
     );
   }
 
+  function renderSentenceView() {
+    const listening = sentencePlayMode === 'listen';
+    const looping = sentencePlayMode === 'loop';
+    return (
+      <>
+        {sentence && (
+          <p className="text-base text-gray-700 leading-snug mb-3">"{sentence}"</p>
+        )}
+        {hasSentenceAudio ? (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={(e) => { e.stopPropagation(); (listening && isPlaying) ? onStopSentence?.() : onListenSentence?.(); }}
+              className={`flex items-center gap-1.5 px-4 py-2.5 rounded-full text-sm font-medium transition-colors min-h-[44px] ${
+                listening ? 'bg-amber-500 text-white hover:bg-amber-600 active:bg-amber-700'
+                  : 'border-2 border-gray-300 text-gray-600 hover:border-gray-400 hover:text-gray-800 active:bg-gray-50'
+              }`}
+            >
+              {listening && isPlaying ? (
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor"><rect x="2" y="1" width="3.5" height="12" rx="1" /><rect x="8.5" y="1" width="3.5" height="12" rx="1" /></svg>
+              ) : (
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor"><path d="M3 1.5v11l9-5.5z" /></svg>
+              )}
+              {getUILabel('listen', l1)}
+            </button>
+            <button
+              onClick={(e) => { e.stopPropagation(); looping ? onStopSentence?.() : onLoopSentence?.(); }}
+              className={`flex items-center gap-1.5 px-4 py-2.5 rounded-full text-sm font-medium transition-colors min-h-[44px] ${
+                looping ? 'bg-amber-500 text-white hover:bg-amber-600 active:bg-amber-700'
+                  : 'border-2 border-gray-300 text-gray-600 hover:border-gray-400 hover:text-gray-800 active:bg-gray-50'
+              }`}
+            >
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 10a7 7 0 0 1 12.25-4.6" /><path d="M17 10a7 7 0 0 1-12.25 4.6" /><path d="M15.25 2.5v3h-3" /><path d="M4.75 17.5v-3h3" />
+              </svg>
+              {getUILabel('loop', l1)}
+            </button>
+          </div>
+        ) : (
+          <p className="text-sm text-gray-400 italic">{getUILabel('audioUnavailable', l1)}</p>
+        )}
+      </>
+    );
+  }
+
+  const hasPhraseRung = !!syntaxGloss || !!particle;
+  const showSentenceRung = !!hasSentenceAudio;
+  const phraseView = syntaxGloss ? 'gloss' : 'particle';
+  const isPhraseView = view === 'gloss' || view === 'gloss-constituents' || view === 'particle';
+  const showZoomControl = !(toolSet === 'shadow' && assessmentInfo) && view !== 'structure'
+    && (hasPhraseRung || showSentenceRung);
+
+  function renderZoomControl() {
+    const rungs = [{ id: 'word', label: getUILabel('zoomWord', l1), active: view === 'word', go: () => setView('word') }];
+    if (hasPhraseRung) rungs.push({ id: 'phrase', label: getUILabel('zoomPhrase', l1), active: isPhraseView, go: () => setView(phraseView) });
+    if (showSentenceRung) rungs.push({ id: 'sentence', label: getUILabel('zoomSentence', l1), active: view === 'sentence', go: () => setView('sentence') });
+    return (
+      <div className="flex items-center gap-1 mb-3 p-0.5 bg-gray-100 rounded-lg" data-no-close>
+        {rungs.map(r => (
+          <button
+            key={r.id}
+            onClick={(e) => { e.stopPropagation(); r.go(); }}
+            className={`flex-1 px-2 py-1.5 text-xs font-medium rounded-md transition-colors min-h-[32px] ${
+              r.active ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+            }`}
+          >
+            {r.label}
+          </button>
+        ))}
+      </div>
+    );
+  }
+
   return (
     <div
       ref={popupRef}
-      className={`fixed z-50 bg-white border border-gray-200 shadow-lg overflow-y-auto ${
-        adjusted.isMobileSheet
-          ? 'rounded-t-2xl w-full'
-          : isShadowSheet ? 'rounded-lg w-[calc(100vw-16px)] sm:w-96' : 'rounded-lg w-[calc(100vw-16px)] sm:w-80'
+      className={`bg-white overflow-y-auto ${
+        isNarrow
+          ? 'fixed z-50 left-0 right-0 bottom-0 rounded-t-2xl w-full border border-gray-200 shadow-xl'
+          : 'relative z-10 h-full min-h-0 w-96 shrink-0 border-l border-gray-200 shadow-[-4px_0_12px_rgba(0,0,0,0.04)]'
       }`}
-      style={adjusted.isMobileSheet
-        ? { left: 0, right: 0, bottom: 0, maxHeight: '60vh', padding: '12px 16px 16px' }
-        : adjusted.bottom != null
-          ? { left: `${adjusted.x}px`, bottom: `${adjusted.bottom}px`, maxHeight: 'calc(100vh - 16px)', padding: '16px' }
-          : { left: `${adjusted.x}px`, top: `${adjusted.y}px`, maxHeight: 'calc(100vh - 16px)', padding: '16px' }
+      style={isNarrow
+        ? { maxHeight: '60vh', padding: '12px 16px 16px' }
+        : { padding: '20px' }
       }
       onClick={handleContentClick}
     >
       <div
-        className={`flex items-center justify-between mb-2 pb-2 border-b border-gray-100 select-none ${
-          !adjusted.isMobileSheet ? 'cursor-grab active:cursor-grabbing' : ''
-        }`}
-        onMouseDown={handleDragStart}
+        className="flex items-center justify-between mb-2 pb-2 border-b border-gray-100 select-none"
         data-no-close
       >
         <button
@@ -572,10 +565,12 @@ export default function WordPopup({ word, cefr, lemma, via, position, onClose, o
 
       {!(toolSet === 'shadow' && assessmentInfo) && (
         <>
+          {showZoomControl && renderZoomControl()}
           {view === 'gloss' && renderGlossView()}
           {view === 'gloss-constituents' && renderGlossConstituentsView()}
           {view === 'particle' && renderParticleView()}
           {view === 'structure' && renderStructureView()}
+          {view === 'sentence' && renderSentenceView()}
           {view === 'word' && renderWordView()}
         </>
       )}

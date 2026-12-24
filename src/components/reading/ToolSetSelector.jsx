@@ -2,7 +2,6 @@ import { getUILabel } from '../../lib/locales';
 
 const TOOL_SETS = [
   { id: 'listen', labelKey: 'listenRead', icon: 'headphones', color: '#3b82f6' },
-  { id: 'translate', labelKey: 'translate', icon: 'translate', color: '#6366f1' },
   { id: 'shadow', labelKey: 'shadowRead', icon: 'loop', color: '#d97706' },
   { id: 'record', labelKey: 'record', icon: 'mic', color: '#dc2626' },
   { id: 'assignments', labelKey: 'assignments', icon: 'clipboard', color: '#8b5cf6' },
@@ -59,10 +58,9 @@ function Icon({ name, color, active }) {
   }
 }
 
-export default function ToolSetSelector({ active, onSelect, hasAudio, hasSyntaxGlosses, isEnrolled, assignmentCount = 0, l1 }) {
+export default function ToolSetSelector({ active, onSelect, hasAudio, isEnrolled, assignmentCount = 0, l1 }) {
   const available = TOOL_SETS.filter(t => {
     if (t.id === 'assignments') return isEnrolled;
-    if (t.id === 'translate') return hasSyntaxGlosses;
     if (!hasAudio) return t.id === 'record' || t.id === 'assignments';
     return true;
   });

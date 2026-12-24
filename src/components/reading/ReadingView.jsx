@@ -76,6 +76,7 @@ export default function ReadingView() {
   const [bookManifest, setBookManifest] = useState(null);
   const [syntaxGlosses, setSyntaxGlosses] = useState(null);
   const [showStructures, setShowStructures] = useState(false);
+  const [showGlossOverlay, setShowGlossOverlay] = useState(false);
   const [checklistKey, setChecklistKey] = useState(0);
   const selectedTextIdRef = useRef(selectedTextId);
   selectedTextIdRef.current = selectedTextId;
@@ -121,6 +122,11 @@ export default function ReadingView() {
   const [loopSentenceIdx, setLoopSentenceIdx] = useState(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+
+  // Popup-initiated sentence playback (Listen / Loop from WordPopup)
+  const [sentencePlayMode, setSentencePlayMode] = useState(null); // 'listen' | 'loop' | null
+  const loopRepeatRef = useRef(false);
+  const popupPlayActiveRef = useRef(false);
 
   // Full-text recording (Record & Review tool set)
   const recorder = useAudioRecorder();
@@ -181,6 +187,9 @@ export default function ReadingView() {
     setDuration(0);
     setPopup(null);
     setToolSet('listen');
+    setShowGlossOverlay(false);
+    loopRepeatRef.current = false;
+    setSentencePlayMode(null);
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -273,6 +282,8 @@ export default function ReadingView() {
       setIsPlaying(false);
     }
     setShadowRepeatActive(false);
+    loopRepeatRef.current = false;
+    setSentencePlayMode(null);
     if (toolSet === 'shadow' && sentences.length > 0) {
       setLoopSentenceIdx(0);
       shadowRepeatModeRef.current = true;
@@ -395,6 +406,8 @@ export default function ReadingView() {
   }, [syntaxGlosses, selectedText]);
 
   const hasSyntaxGlosses = !!chapterGlosses?.length;
+  // Phrase-translation overlay: a toggle within Listen mode (replaces the old Translate tab).
+  const glossOverlayActive = toolSet === 'listen' && showGlossOverlay && hasSyntaxGlosses;
 
   const manifestHasStructures = useMemo(() => {
     if (!bookManifest?.entries) return false;
@@ -472,7 +485,10 @@ export default function ReadingView() {
       const sentence = sentences[loopSentenceIdx];
       const loopEnd = sentence.endTime + 0.05;
       if (sentence?.endTime != null && ct >= loopEnd) {
-        if (toolSet === 'shadow' && !shadowRepeatModeRef.current) {
+        if (loopRepeatRef.current) {
+          // Continuous loop (popup "Loop") — rewind and keep playing.
+          audio.currentTime = getLoopStart(loopSentenceIdx);
+        } else if (toolSet === 'shadow' && !shadowRepeatModeRef.current) {
           const nextIdx = loopSentenceIdx + 1;
           if (nextIdx < sentences.length) {
             setLoopSentenceIdx(nextIdx);
@@ -485,6 +501,8 @@ export default function ReadingView() {
           setIsPlaying(false);
           setShadowRepeatActive(false);
           audio.currentTime = getLoopStart(loopSentenceIdx);
+          setSentencePlayMode(null);
+          popupPlayActiveRef.current = false;
         }
       }
     }
@@ -583,6 +601,8 @@ export default function ReadingView() {
     const idx = loopSentenceIdx ?? Math.max(0, currentSentenceIdx);
     const sentence = sentences[idx];
     if (!sentence || !hasAudio) return;
+    loopRepeatRef.current = false;
+    setSentencePlayMode(null);
     trackShadowedSentence(idx);
     shadowRepeatModeRef.current = true;
     setShadowRepeatActive(true);
@@ -599,6 +619,8 @@ export default function ReadingView() {
     const idx = loopSentenceIdx ?? Math.max(0, currentSentenceIdx);
     const prev = Math.max(0, idx - 1);
     const wasPlaying = isPlaying;
+    loopRepeatRef.current = false;
+    setSentencePlayMode(null);
     setShadowRepeatActive(false);
     if (wasPlaying) {
       shadowRepeatModeRef.current = false;
@@ -619,6 +641,8 @@ export default function ReadingView() {
     const next = Math.min(sentences.length - 1, idx + 1);
     const audio = audioRef.current;
     if (!audio) return;
+    loopRepeatRef.current = false;
+    setSentencePlayMode(null);
     setShadowRepeatActive(false);
     if (isPlaying) {
       shadowRepeatModeRef.current = false;
@@ -913,7 +937,43 @@ export default function ReadingView() {
 
   // ── Word click / popup ────────────────────────────────────────────────────────
 
+  const popupSentence = useMemo(() => {
+    if (!popup || !sentences.length) return null;
+    return findSentenceForWord(sentences, popup.token.wordIdx);
+  }, [popup, sentences]);
+
+  function startPopupSentencePlay(mode) {
+    const s = popupSentence;
+    if (!s || !hasAudio || s.startTime == null) return;
+    loopRepeatRef.current = mode === 'loop';
+    popupPlayActiveRef.current = true;
+    setSentencePlayMode(mode);
+    setLoopSentenceIdx(s.sentenceIdx);
+    trackActivity(mode === 'loop' ? 'sentence_loop' : 'audio_play');
+    const audio = audioRef.current;
+    if (audio) {
+      audio.currentTime = getLoopStart(s.sentenceIdx);
+      audio.play();
+      setIsPlaying(true);
+    }
+  }
+
+  function stopPopupSentencePlay() {
+    loopRepeatRef.current = false;
+    popupPlayActiveRef.current = false;
+    setSentencePlayMode(null);
+    setLoopSentenceIdx(null);
+    const audio = audioRef.current;
+    if (audio && !audio.paused) { audio.pause(); setIsPlaying(false); }
+  }
+
+  function handleClosePopup() {
+    if (sentencePlayMode) stopPopupSentencePlay();
+    setPopup(null);
+  }
+
   const handleWordClick = useCallback((token, position) => {
+    if (popupPlayActiveRef.current) stopPopupSentencePlay();
     if (audioRef.current && !audioRef.current.paused && hasAudio) {
       audioRef.current.pause();
       setIsPlaying(false);
@@ -922,6 +982,13 @@ export default function ReadingView() {
     navigatingRef.current = false;
     setPopup({ token, position, fromNav });
     recordEncounter(token);
+    // Below the panel breakpoint the sheet covers the lower viewport — lift the tapped word above it.
+    if (window.innerWidth < 1024 && scrollContainerRef.current) {
+      const delta = position.y - window.innerHeight * 0.28;
+      if (Math.abs(delta) > 24) {
+        scrollContainerRef.current.scrollBy({ top: delta, behavior: 'smooth' });
+      }
+    }
   }, [hasAudio, sentences]);
 
   const handleNavigate = useCallback((direction) => {
@@ -929,7 +996,7 @@ export default function ReadingView() {
     const container = scrollContainerRef.current;
     if (!container) return;
 
-    const isTranslate = toolSet === 'translate' && popup.token.syntaxGloss;
+    const isTranslate = toolSet === 'listen' && showGlossOverlay && !!popup.token.syntaxGloss;
     let targetEl;
 
     if (isTranslate) {
@@ -960,9 +1027,12 @@ export default function ReadingView() {
     }
     navigatingRef.current = true;
     targetEl.click();
-  }, [popup, toolSet]);
+  }, [popup, toolSet, showGlossOverlay]);
 
   function handleResumeAudio() {
+    loopRepeatRef.current = false;
+    setSentencePlayMode(null);
+    setLoopSentenceIdx(null);
     setPopup(null);
     if (audioRef.current) {
       audioRef.current.play();
@@ -972,6 +1042,7 @@ export default function ReadingView() {
 
   function handleOpenCardCreator() {
     if (!popup) return;
+    if (sentencePlayMode) stopPopupSentencePlay();
     const { token } = popup;
     if (token.structure) {
       const egp = token.structure.egp || {};
@@ -1100,7 +1171,8 @@ export default function ReadingView() {
   }
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex h-full">
+      <div className="flex flex-col h-full flex-1 min-w-0">
       <TextSelector
         texts={selectorTexts}
         selectedId={selectedTextId}
@@ -1152,6 +1224,27 @@ export default function ReadingView() {
                 />
               </div>
 
+              {toolSet === 'listen' && hasSyntaxGlosses && (
+                <div className="mb-4 flex justify-end">
+                  <button
+                    onClick={() => setShowGlossOverlay(v => !v)}
+                    aria-pressed={showGlossOverlay}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors min-h-[36px] ${
+                      showGlossOverlay
+                        ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+                        : 'bg-white border-gray-200 text-gray-500 hover:border-gray-300 hover:text-gray-700'
+                    }`}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <path d="M2 3h7M5.5 1v2M3.5 3c0 2 1 4 4 5.5" />
+                      <path d="M7.5 3c0 1.5-.5 3-2 4.5" />
+                      <path d="M9 9l2.5 6M14 9l-2.5 6M9.75 13h3.5" />
+                    </svg>
+                    {getUILabel('translate', l1)}
+                  </button>
+                </div>
+              )}
+
               <TextDisplay
                 text={selectedText.body}
                 onWordClick={handleWordClick}
@@ -1163,7 +1256,7 @@ export default function ReadingView() {
                 manifest={bookManifest}
                 showStructures={showStructures}
                 syntaxGlosses={chapterGlosses}
-                translationMode={toolSet === 'translate'}
+                translationMode={glossOverlayActive}
                 images={selectedText.images}
                 l1={l1}
                 wordAssessmentMap={(toolSet === 'record' || toolSet === 'shadow') ? wordAssessmentMap : null}
@@ -1239,6 +1332,7 @@ export default function ReadingView() {
       )}
 
       {renderControlStrip()}
+      </div>
 
       {popup && (
         <WordPopup
@@ -1247,7 +1341,7 @@ export default function ReadingView() {
           lemma={popup.token.lemma}
           via={popup.token.via}
           position={popup.position}
-          onClose={() => setPopup(null)}
+          onClose={handleClosePopup}
           onResumeAudio={hasAudio && audioRef.current && audioRef.current.paused ? handleResumeAudio : null}
           onAddFlashcard={handleOpenCardCreator}
           particle={popup.token.particle || null}
@@ -1258,6 +1352,14 @@ export default function ReadingView() {
           l2={l2 || 'en'}
           assessmentInfo={(toolSet === 'record' || toolSet === 'shadow') ? (wordAssessmentMap?.get(popup.token.wordIdx) || null) : null}
           toolSet={toolSet}
+          translationMode={glossOverlayActive}
+          sentence={popup.token.sentence || null}
+          hasSentenceAudio={hasAudio && !!popupSentence && popupSentence.startTime != null}
+          sentencePlayMode={sentencePlayMode}
+          isPlaying={isPlaying}
+          onListenSentence={() => startPopupSentencePlay('listen')}
+          onLoopSentence={() => startPopupSentencePlay('loop')}
+          onStopSentence={stopPopupSentencePlay}
           onNavigatePrev={() => handleNavigate(-1)}
           onNavigateNext={() => handleNavigate(1)}
           fromNav={popup.fromNav}
