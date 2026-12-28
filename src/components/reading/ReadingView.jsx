@@ -1259,6 +1259,7 @@ export default function ReadingView() {
                 translationMode={glossOverlayActive}
                 images={selectedText.images}
                 l1={l1}
+                l2={l2 || 'en'}
                 wordAssessmentMap={(toolSet === 'record' || toolSet === 'shadow') ? wordAssessmentMap : null}
                 textSize={textSize}
                 endpointWordIdx={null}

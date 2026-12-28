@@ -286,9 +286,17 @@ join (`classes.teacher_id = auth.uid()`). Admins read/write all rows.
 
 ## Multi-L1 Translation Layer
 
-Relato supports four L1 (native language) backgrounds. The L2 (English)
-is fixed. The vocabulary engine (EFLLex, particles, CEFR classification)
-is L1-independent.
+Relato supports four L1 (native language) backgrounds. For the production
+app the L2 (target reading language) is English, and the vocabulary engine
+(EFLLex, particles, CEFR classification) is L1-independent.
+
+> **Experimental:** graded readers in other target languages (Spanish, with
+> Mandarin planned) are in development. The L2 is no longer hard-fixed to
+> English — `profiles.l2` + `books.language` make target language a first-class
+> axis, and the library filters by the learner's L2. See
+> [`docs/multilingual-graded-readers.md`](docs/multilingual-graded-readers.md)
+> for the current state and design decisions. The sections below describe the
+> stable English-target app.
 
 ### Supported locales
 

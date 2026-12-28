@@ -5,6 +5,7 @@ import { getVoiceOptions, generateAudio, whisperTimestampsToWordTimestamps } fro
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
 import { extractImages } from '../../lib/imageUtils';
+import { L2_LOCALES } from '../../lib/locales';
 
 const STEPS = ['Content', 'Analysis', 'Audio & Publish'];
 
@@ -303,6 +304,7 @@ export default function AdminPanel() {
   const [bookAuthor, setBookAuthor] = useState('');
   const [bookDescription, setBookDescription] = useState('');
   const [bookCefr, setBookCefr] = useState('B1');
+  const [bookLanguage, setBookLanguage] = useState('en');
   const [bookCoverFile, setBookCoverFile] = useState(null);
   const [bookCoverPreview, setBookCoverPreview] = useState(null);
   const [bookManifestJson, setBookManifestJson] = useState('');
@@ -414,6 +416,7 @@ export default function AdminPanel() {
     setBookAuthor('');
     setBookDescription('');
     setBookCefr('B1');
+    setBookLanguage('en');
     setBookCoverFile(null);
     setBookCoverPreview(null);
     setBookManifestJson('');
@@ -482,6 +485,7 @@ export default function AdminPanel() {
         author: bookAuthor || null,
         description: bookDescription || null,
         cefr_estimate: bookCefr,
+        language: bookLanguage,
         cover_image_url: coverImageUrl,
         vocabulary_manifest: parsedManifest,
         syntax_glosses: parsedSyntaxGlosses,
@@ -521,6 +525,7 @@ export default function AdminPanel() {
     setBookAuthor(book.author || '');
     setBookDescription(book.description || '');
     setBookCefr(book.cefr_estimate || 'B1');
+    setBookLanguage(book.language || 'en');
     setBookCoverFile(null);
     setBookCoverPreview(book.cover_image_url || null);
     setBookManifestJson(book.vocabulary_manifest ? JSON.stringify(book.vocabulary_manifest, null, 2) : '');
@@ -646,6 +651,7 @@ export default function AdminPanel() {
         title,
         author,
         cefr_estimate: cefrEstimate,
+        language: bookId ? (books.find(b => b.id === bookId)?.language || 'en') : 'en',
         book_id: bookId || null,
         chapter_order: chapterOrder ? Number(chapterOrder) : null,
         body: cleanBody,
@@ -732,6 +738,7 @@ export default function AdminPanel() {
         title,
         author,
         cefr_estimate: cefrEstimate,
+        language: bookId ? (books.find(b => b.id === bookId)?.language || 'en') : 'en',
         book_id: bookId || null,
         chapter_order: chapterOrder ? Number(chapterOrder) : null,
         body: cleanBody,
@@ -1033,7 +1040,19 @@ export default function AdminPanel() {
                 />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-gray-500 uppercase mb-1">Language</label>
+                <select
+                  value={bookLanguage}
+                  onChange={(e) => setBookLanguage(e.target.value)}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
+                >
+                  {Object.values(L2_LOCALES).map(loc => (
+                    <option key={loc.code} value={loc.code}>{loc.englishLabel}</option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label className="block text-xs font-medium text-gray-500 uppercase mb-1">CEFR Estimate</label>
                 <select

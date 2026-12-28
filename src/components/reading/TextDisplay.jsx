@@ -36,6 +36,7 @@ export default function TextDisplay({
   translationMode = false,
   images = [],
   l1 = 'es',
+  l2 = 'en',
   wordAssessmentMap = null,
   textSize = 'medium',
   endpointWordIdx = null,
@@ -51,7 +52,7 @@ export default function TextDisplay({
       while ((match = regex.exec(para)) !== null) {
         if (match[1]) {
           const raw = match[1];
-          const lookup = lookupCefr(raw);
+          const lookup = lookupCefr(raw, l2);
           tokens.push({ type: 'word', raw, ...lookup, wordIdx: globalWordIdx++ });
         } else {
           tokens.push({ type: 'punct', raw: match[2] });
@@ -59,7 +60,7 @@ export default function TextDisplay({
       }
       return tokens;
     });
-  }, [text]);
+  }, [text, l2]);
 
   const glossMap = useMemo(() => {
     if (!syntaxGlosses) return new Map();

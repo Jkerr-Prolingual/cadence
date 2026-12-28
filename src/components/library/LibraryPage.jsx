@@ -8,7 +8,7 @@ import { getUILabel } from '../../lib/locales';
 
 export default function LibraryPage() {
   const navigate = useNavigate();
-  const { user, l1 } = useAuth();
+  const { user, l1, l2 } = useAuth();
   const [texts, setTexts] = useState([]);
   const [books, setBooks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -18,20 +18,23 @@ export default function LibraryPage() {
 
   useEffect(() => {
     loadLibrary();
-  }, []);
+  }, [l2]);
 
   async function loadLibrary() {
+    setLoading(true);
     try {
       const [textsRes, booksRes] = await Promise.all([
         supabase
           .from('curated_texts')
           .select('id, title, author, cefr_estimate, word_count, cover_image_url, book_id, chapter_order')
           .eq('status', 'published')
+          .eq('language', l2)
           .order('chapter_order', { ascending: true }),
         supabase
           .from('books')
           .select('*')
-          .eq('status', 'published'),
+          .eq('status', 'published')
+          .eq('language', l2),
       ]);
       if (textsRes.error) throw textsRes.error;
       setTexts(textsRes.data || []);
