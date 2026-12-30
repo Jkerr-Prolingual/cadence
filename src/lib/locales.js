@@ -12,7 +12,14 @@ export const DEFAULT_L2 = 'en';
 export const L2_LOCALES = {
   en: { code: 'en', label: 'English', englishLabel: 'English' },
   es: { code: 'es', label: 'Español', englishLabel: 'Spanish' },
+  // beta: admin can tag books as zh, but it's hidden from the signup/settings
+  // target pickers until the reader renders Chinese. Flip `beta` off to expose.
+  zh: { code: 'zh', label: '中文', englishLabel: 'Mandarin', beta: true },
 };
+
+// Target languages a learner can actually pick (non-beta). Admin book tagging
+// uses the full L2_LOCALES so experimental targets can be authored first.
+export const L2_PICKER_LOCALES = Object.values(L2_LOCALES).filter((l) => !l.beta);
 
 export function getL1Label(code) {
   return L1_LOCALES[code]?.label || code.toUpperCase();
@@ -1213,6 +1220,7 @@ export function getUILabel(key, l1) {
 const TAGLINES = {
   en: 'Extensive reading for English learners',
   es: 'Extensive reading for Spanish learners',
+  zh: 'Extensive reading for Mandarin learners',
 };
 
 export function getTagline(l2) {

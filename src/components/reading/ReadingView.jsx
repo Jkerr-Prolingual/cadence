@@ -14,6 +14,7 @@ import useAudioPreFlight from '../../hooks/useAudioPreFlight';
 import { supabase } from '../../lib/supabase';
 import { cleanToken } from '../../lib/wordUtils';
 import { findCurrentWord, findCurrentSentence, detectSentences, findSentenceForWord } from '../../lib/audioUtils';
+import { detectSentencesCjk } from '../../lib/cjkText';
 import { completeTaskForText, getAssignments, getProgress } from '../../lib/assignments';
 import { buildWordAssessmentMap, assessSentencePronunciation, getWordPositions, extractChunkText, runRecordingAssessment, getPhonemeSessionsForText, buildPhonemeWordExamples, displayScore } from '../../lib/pronunciation';
 import { resetChapterRecording } from '../../lib/resetProgress';
@@ -169,12 +170,26 @@ export default function ReadingView() {
   const [showPhonemeReport, setShowPhonemeReport] = useState(false);
 
   const selectedText = allTexts.find((t) => t.id === selectedTextId);
+  // Tokenization/lookup follow the content's language, not the reader's L2
+  // preference (they normally match, since the library filters by L2).
+  const textL2 = selectedText?.language || l2 || 'en';
   const hasAudio = !!(selectedText?.audioUrl && selectedText?.audioTimestamps);
+
+  const chapterGlosses = useMemo(() => {
+    if (!syntaxGlosses?.chapters || !selectedText) return null;
+    const order = selectedText.chapter_order;
+    if (order == null) return null;
+    const key = `ch${String(order).padStart(2, '0')}`;
+    return syntaxGlosses.chapters[key] || null;
+  }, [syntaxGlosses, selectedText]);
 
   const sentences = useMemo(() => {
     if (!selectedText?.body) return [];
+    if (textL2 === 'zh') {
+      return detectSentencesCjk(selectedText.body, chapterGlosses || [], hasAudio ? selectedText.audioTimestamps : null);
+    }
     return detectSentences(selectedText.body, hasAudio ? selectedText.audioTimestamps : null);
-  }, [selectedText, hasAudio]);
+  }, [selectedText, hasAudio, textL2, chapterGlosses]);
 
   // Reset state on text change
   useEffect(() => {
@@ -396,14 +411,6 @@ export default function ReadingView() {
       });
     return () => { cancelled = true; };
   }, [currentBookId]);
-
-  const chapterGlosses = useMemo(() => {
-    if (!syntaxGlosses?.chapters || !selectedText) return null;
-    const order = selectedText.chapter_order;
-    if (order == null) return null;
-    const key = `ch${String(order).padStart(2, '0')}`;
-    return syntaxGlosses.chapters[key] || null;
-  }, [syntaxGlosses, selectedText]);
 
   const hasSyntaxGlosses = !!chapterGlosses?.length;
   // Phrase-translation overlay: a toggle within Listen mode (replaces the old Translate tab).
@@ -1259,7 +1266,7 @@ export default function ReadingView() {
                 translationMode={glossOverlayActive}
                 images={selectedText.images}
                 l1={l1}
-                l2={l2 || 'en'}
+                l2={textL2}
                 wordAssessmentMap={(toolSet === 'record' || toolSet === 'shadow') ? wordAssessmentMap : null}
                 textSize={textSize}
                 endpointWordIdx={null}
@@ -1350,7 +1357,10 @@ export default function ReadingView() {
           manifest={bookManifest}
           syntaxGloss={popup.token.syntaxGloss || null}
           l1={l1}
-          l2={l2 || 'en'}
+          l2={textL2}
+          pinyin={popup.token.pinyin || null}
+          inContextEn={popup.token.en || null}
+          hsk={popup.token.hsk ?? null}
           assessmentInfo={(toolSet === 'record' || toolSet === 'shadow') ? (wordAssessmentMap?.get(popup.token.wordIdx) || null) : null}
           toolSet={toolSet}
           translationMode={glossOverlayActive}

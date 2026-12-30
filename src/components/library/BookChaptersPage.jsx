@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
-import { CEFR_COLORS } from '../../lib/wordUtils';
+import { levelSystem } from '../../lib/leveling';
 import { useAuth } from '../../context/AuthContext';
 import useChapterProgress from '../../hooks/useChapterProgress';
 import ChapterProgressPanel from './ChapterProgressPanel';
@@ -67,7 +67,8 @@ export default function BookChaptersPage() {
     );
   }
 
-  const color = CEFR_COLORS[book.cefr_estimate] || CEFR_COLORS.unclassified;
+  const sys = levelSystem(book.language);
+  const color = sys.color(book.cefr_estimate);
   const initial = (book.title || '?')[0].toUpperCase();
   const totalWords = chapters.reduce((sum, ch) => sum + (ch.word_count || 0), 0);
 
@@ -107,7 +108,7 @@ export default function BookChaptersPage() {
                   className="px-2.5 py-0.5 rounded-full text-xs font-semibold text-white"
                   style={{ backgroundColor: color }}
                 >
-                  {book.cefr_estimate}
+                  {sys.label(book.cefr_estimate)}
                 </span>
               )}
               <span className="text-xs text-gray-400">
@@ -126,7 +127,7 @@ export default function BookChaptersPage() {
 
         <div className="space-y-2">
           {chapters.map((ch, i) => {
-            const chColor = CEFR_COLORS[ch.cefr_estimate] || '#6b7280';
+            const chColor = sys.color(ch.cefr_estimate);
             const cp = progress[ch.id];
             const hasActivity = cp && (
               cp.recording.exists ||
@@ -184,7 +185,7 @@ export default function BookChaptersPage() {
                       className="text-xs font-bold px-1.5 py-0.5 rounded"
                       style={{ backgroundColor: chColor + '20', color: chColor }}
                     >
-                      {ch.cefr_estimate}
+                      {sys.label(ch.cefr_estimate)}
                     </span>
                   )}
                   {ch.word_count > 0 && (

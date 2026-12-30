@@ -1,5 +1,6 @@
 import { useMemo, useCallback } from 'react';
 import { lookupCefr, cefrColor, cleanToken } from '../../lib/wordUtils';
+import { tokenizeCjk } from '../../lib/cjkText';
 import { findParticles } from '../../lib/particleUtils';
 import { findStructures } from '../../lib/structureUtils';
 import { egpLookup } from '../../data/egpLookup';
@@ -42,7 +43,16 @@ export default function TextDisplay({
   endpointWordIdx = null,
   popupWordIdx = null,
 }) {
+  // For space-less target languages (zh), the authored syntax-gloss `words`
+  // arrays are the only segmentation — align them onto the body instead of
+  // splitting on whitespace. Produces the same paragraph/token shape.
+  const cjk = useMemo(() => {
+    if (l2 !== 'zh') return null;
+    return tokenizeCjk(text || '', syntaxGlosses || []);
+  }, [l2, text, syntaxGlosses]);
+
   const paragraphs = useMemo(() => {
+    if (cjk) return cjk.paragraphs;
     if (!text) return [];
     let globalWordIdx = 0;
     return text.split(/\n\n+/).map((para) => {
@@ -60,9 +70,22 @@ export default function TextDisplay({
       }
       return tokens;
     });
-  }, [text, l2]);
+  }, [text, l2, cjk]);
 
   const glossMap = useMemo(() => {
+    if (cjk) {
+      // Each CJK word token already knows its gloss; build the map directly
+      // from the aligned spans — no Latin word-sequence matching needed.
+      const map = new Map();
+      for (const tokens of cjk.paragraphs) {
+        for (const t of tokens) {
+          if (t.type !== 'word') continue;
+          const span = cjk.glossSpans[t.glossIdx];
+          if (span) map.set(t.wordIdx, span);
+        }
+      }
+      return map;
+    }
     if (!syntaxGlosses) return new Map();
     const allWords = [];
     for (const tokens of paragraphs) {
@@ -105,7 +128,7 @@ export default function TextDisplay({
       }
     }
     return map;
-  }, [paragraphs, syntaxGlosses]);
+  }, [paragraphs, syntaxGlosses, cjk]);
 
   const glossSequence = useMemo(() => {
     if (!translationMode) return new Map();
@@ -120,6 +143,8 @@ export default function TextDisplay({
   }, [glossMap, translationMode]);
 
   const particleMap = useMemo(() => {
+    // zh particle detection (Chinese chunk matching) is a later slice.
+    if (cjk) return new Map();
     const all = new Map();
     for (const tokens of paragraphs) {
       const wordTokens = tokens.filter(t => t.type === 'word');
@@ -129,10 +154,10 @@ export default function TextDisplay({
       }
     }
     return all;
-  }, [paragraphs, manifest]);
+  }, [paragraphs, manifest, cjk]);
 
   const structureMap = useMemo(() => {
-    if (!showStructures) return new Map();
+    if (!showStructures || cjk) return new Map();
     const all = new Map();
     for (const tokens of paragraphs) {
       const wordTokens = tokens.filter(t => t.type === 'word');
@@ -142,7 +167,7 @@ export default function TextDisplay({
       }
     }
     return all;
-  }, [paragraphs, manifest, particleMap, showStructures]);
+  }, [paragraphs, manifest, particleMap, showStructures, cjk]);
 
   const wordsByIdx = useMemo(() => {
     const map = {};
@@ -309,7 +334,9 @@ export default function TextDisplay({
                   onClick={(e) => handleWordClick(e, token, pIdx, token.tIdx)}
                   className={`cursor-pointer hover:bg-gray-100 rounded-sm transition-colors ${inGloss ? 'relative' : 'relative inline-block'}`}
                   style={wordStyle}
-                  title={token.cefr ? `${token.cefr} (${token.via})` : 'unclassified'}
+                  title={cjk
+                    ? ([token.pinyin, token.hsk != null ? `HSK ${token.hsk}` : null].filter(Boolean).join(' · ') || undefined)
+                    : (token.cefr ? `${token.cefr} (${token.via})` : 'unclassified')}
                 >
                   {token.raw}
                   {false && encounterCount > 0 && !isA1 && !isActive && (

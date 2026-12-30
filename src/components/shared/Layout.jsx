@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useMemo } from 'react';
 import { Outlet, NavLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../lib/supabase';
-import { L1_LOCALES, L2_LOCALES, getUILabel, getTagline } from '../../lib/locales';
+import { L1_LOCALES, L2_PICKER_LOCALES, getUILabel, getTagline } from '../../lib/locales';
 import { resetAllProgress } from '../../lib/resetProgress';
 import RelatoLogo from './RelatoLogo';
 
@@ -139,12 +139,12 @@ export default function Layout() {
                 <div className="px-4 py-3 border-b border-gray-100">
                   <p className="text-xs font-medium text-gray-500 mb-1.5">{getUILabel('iAmLearning', l1)}</p>
                   <div className="grid grid-cols-2 gap-1">
-                    {Object.values(L2_LOCALES).map((loc) => (
+                    {L2_PICKER_LOCALES.map((loc) => (
                       <button
                         key={loc.code}
                         onClick={async () => {
                           const updates = { l2: loc.code };
-                          if (loc.code === 'es') updates.l1 = 'en';
+                          if (loc.code !== 'en') updates.l1 = 'en';
                           await supabase.from('profiles').update(updates).eq('id', user.id);
                           await refreshProfile();
                         }}

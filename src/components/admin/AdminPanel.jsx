@@ -6,6 +6,7 @@ import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
 import { extractImages } from '../../lib/imageUtils';
 import { L2_LOCALES } from '../../lib/locales';
+import { levelSystem } from '../../lib/leveling';
 
 const STEPS = ['Content', 'Analysis', 'Audio & Publish'];
 
@@ -1045,7 +1046,12 @@ export default function AdminPanel() {
                 <label className="block text-xs font-medium text-gray-500 uppercase mb-1">Language</label>
                 <select
                   value={bookLanguage}
-                  onChange={(e) => setBookLanguage(e.target.value)}
+                  onChange={(e) => {
+                    const lang = e.target.value;
+                    setBookLanguage(lang);
+                    const nextSys = levelSystem(lang);
+                    if (!nextSys.levels.includes(bookCefr)) setBookCefr(nextSys.defaultLevel);
+                  }}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
                 >
                   {Object.values(L2_LOCALES).map(loc => (
@@ -1054,13 +1060,13 @@ export default function AdminPanel() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-500 uppercase mb-1">CEFR Estimate</label>
+                <label className="block text-xs font-medium text-gray-500 uppercase mb-1">{levelSystem(bookLanguage).fieldLabel}</label>
                 <select
                   value={bookCefr}
                   onChange={(e) => setBookCefr(e.target.value)}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
                 >
-                  {CEFR_LEVELS.map(l => <option key={l} value={l}>{l}</option>)}
+                  {levelSystem(bookLanguage).levels.map(l => <option key={l} value={l}>{levelSystem(bookLanguage).label(l)}</option>)}
                 </select>
               </div>
               <div>

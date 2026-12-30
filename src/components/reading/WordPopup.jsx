@@ -9,6 +9,7 @@ import { lookupPhoneme } from '../../data/ipaPhonemes';
 import { displayScore } from '../../lib/pronunciation';
 import { getPhonemeVideo } from '../../data/phonemeVideos';
 import { getMWAudioUrl, playMWAudio } from '../../lib/mwDictionary';
+import { wordChars } from '../../data/zh_chardict';
 
 const SPEECH_LANGS = { en: 'en-US', es: 'es-ES', zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR' };
 
@@ -37,7 +38,7 @@ function SpeakButton({ text, lang }) {
   );
 }
 
-export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAudio, onAddFlashcard, particle, manifest, structure, syntaxGloss, l1 = 'es', l2 = 'en', assessmentInfo = null, toolSet = null, onNavigatePrev = null, onNavigateNext = null, translationMode = false, sentence = null, hasSentenceAudio = false, sentencePlayMode = null, isPlaying = false, onListenSentence = null, onLoopSentence = null, onStopSentence = null }) {
+export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAudio, onAddFlashcard, particle, manifest, structure, syntaxGloss, l1 = 'es', l2 = 'en', pinyin = null, inContextEn = null, hsk = null, assessmentInfo = null, toolSet = null, onNavigatePrev = null, onNavigateNext = null, translationMode = false, sentence = null, hasSentenceAudio = false, sentencePlayMode = null, isPlaying = false, onListenSentence = null, onLoopSentence = null, onStopSentence = null }) {
   const popupRef = useRef(null);
   // Below the panel breakpoint (1024px) the popup is a bottom sheet; at/above it docks as a right panel.
   const [isNarrow, setIsNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1024);
@@ -100,6 +101,7 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
     onClose();
   }
 
+  const isZh = l2 === 'zh';
   const l1Dict = getL1Dict(l1, l2);
   const l1Label = l1 === 'en' ? getL1Label('es') : getL1Label(l1);
   const lookupKey = lemma || word.toLowerCase();
@@ -189,7 +191,50 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
     );
   }
 
+  function renderZhWordView() {
+    const chars = wordChars(word);
+    return (
+      <>
+        <div className="flex items-center justify-between mb-1">
+          <div className="flex items-center gap-1.5">
+            <span className="text-2xl font-semibold text-gray-900 leading-none">{word}</span>
+            <SpeakButton text={word} lang="zh" />
+          </div>
+          {hsk != null && (
+            <span className="text-xs font-bold px-2 py-0.5 rounded bg-gray-100 text-gray-600 shrink-0">
+              HSK {hsk}
+            </span>
+          )}
+        </div>
+
+        {pinyin && <p className="text-sm text-gray-500 mb-2">{pinyin}</p>}
+
+        {inContextEn ? (
+          <p className="text-base text-gray-800 mb-3">{inContextEn}</p>
+        ) : (
+          <p className="text-base text-gray-400 italic mb-3">{getUILabel('noTranslation', l1)}</p>
+        )}
+
+        {chars.length > 1 && (
+          <div>
+            <span className="text-xs font-medium text-gray-500 uppercase tracking-wide">Characters</span>
+            <div className="mt-1.5 space-y-1.5">
+              {chars.map((c, i) => (
+                <div key={i} className="flex items-baseline gap-2">
+                  <span className="text-lg font-semibold text-gray-900 leading-none">{c.ch}</span>
+                  {c.pinyin && <span className="text-sm text-gray-500 shrink-0">{c.pinyin}</span>}
+                  <span className="text-sm text-gray-700">{c.gloss || '—'}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
+
   function renderWordView() {
+    if (isZh) return renderZhWordView();
     const showBackLink = !!particle;
 
     if (showBackLink && particle.constituents && particle.constituents.length > 1) {

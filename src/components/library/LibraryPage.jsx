@@ -1,10 +1,10 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
-import { CEFR_LEVELS, CEFR_COLORS } from '../../lib/wordUtils';
 import { useAuth } from '../../context/AuthContext';
 import useLibraryProgress from '../../hooks/useLibraryProgress';
 import { getUILabel } from '../../lib/locales';
+import { levelSystem } from '../../lib/leveling';
 
 export default function LibraryPage() {
   const navigate = useNavigate();
@@ -15,6 +15,7 @@ export default function LibraryPage() {
   const [activeLevels, setActiveLevels] = useState(new Set());
   const [searchQuery, setSearchQuery] = useState('');
   const { getBookProgress } = useLibraryProgress(user?.id);
+  const sys = levelSystem(l2);
 
   useEffect(() => {
     loadLibrary();
@@ -101,10 +102,10 @@ export default function LibraryPage() {
           />
         </div>
 
-        <div className="flex gap-2 mb-6">
-          {CEFR_LEVELS.map(level => {
+        <div className="flex flex-wrap gap-2 mb-6">
+          {sys.levels.map(level => {
             const active = activeLevels.has(level);
-            const color = CEFR_COLORS[level];
+            const color = sys.color(level);
             return (
               <button
                 key={level}
@@ -115,7 +116,7 @@ export default function LibraryPage() {
                   : { borderColor: '#d1d5db', color }
                 }
               >
-                {level}
+                {sys.label(level)}
               </button>
             );
           })}
@@ -146,6 +147,7 @@ export default function LibraryPage() {
                   bookProgress={getBookProgress((chaptersByBook[item.book.id] || []).map(c => c.id))}
                   onClick={() => navigate(`/book/${item.book.id}`)}
                   l1={l1}
+                  sys={sys}
                 />
               ) : (
                 <TextCard
@@ -153,6 +155,7 @@ export default function LibraryPage() {
                   text={item.text}
                   onClick={() => navigate(`/read?text=${item.text.id}`)}
                   l1={l1}
+                  sys={sys}
                 />
               )
             )}
@@ -181,8 +184,8 @@ export default function LibraryPage() {
   );
 }
 
-function BookCard({ book, chapterCount, bookProgress, onClick, l1 }) {
-  const color = CEFR_COLORS[book.cefr_estimate] || CEFR_COLORS.unclassified;
+function BookCard({ book, chapterCount, bookProgress, onClick, l1, sys }) {
+  const color = sys.color(book.cefr_estimate);
   const initial = (book.title || '?')[0].toUpperCase();
   const hasProgress = bookProgress && bookProgress.chaptersWithActivity > 0;
 
@@ -211,7 +214,7 @@ function BookCard({ book, chapterCount, bookProgress, onClick, l1 }) {
             className="absolute top-2 right-2 px-2 py-0.5 rounded-full text-xs font-semibold text-white"
             style={{ backgroundColor: color }}
           >
-            {book.cefr_estimate}
+            {sys.label(book.cefr_estimate)}
           </span>
         )}
         {hasProgress && (
@@ -239,8 +242,8 @@ function BookCard({ book, chapterCount, bookProgress, onClick, l1 }) {
   );
 }
 
-function TextCard({ text, onClick, l1 }) {
-  const color = CEFR_COLORS[text.cefr_estimate] || CEFR_COLORS.unclassified;
+function TextCard({ text, onClick, l1, sys }) {
+  const color = sys.color(text.cefr_estimate);
   const initial = (text.title || '?')[0].toUpperCase();
 
   return (
@@ -268,7 +271,7 @@ function TextCard({ text, onClick, l1 }) {
             className="absolute top-2 right-2 px-2 py-0.5 rounded-full text-xs font-semibold text-white"
             style={{ backgroundColor: color }}
           >
-            {text.cefr_estimate}
+            {sys.label(text.cefr_estimate)}
           </span>
         )}
       </div>
