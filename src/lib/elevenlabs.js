@@ -21,6 +21,7 @@ export async function generateAudio(text, voiceId, options = {}) {
     stability = 0.5,
     similarityBoost = 0.75,
     speed = 0.92,
+    language = null,
   } = options;
 
   const apiKey = await getApiKey();
@@ -55,9 +56,70 @@ export async function generateAudio(text, voiceId, options = {}) {
   }
   const audioBlob = new Blob([audioBuffer], { type: 'audio/mpeg' });
   const audioUrl = URL.createObjectURL(audioBlob);
-  const audioTimestamps = charTimestampsToWordTimestamps(text, data.alignment);
+  const audioTimestamps = (language === 'zh' || looksCjk(text))
+    ? charTimestampsToCharTimestamps(text, data.alignment)
+    : charTimestampsToWordTimestamps(text, data.alignment);
 
   return { audioUrl, audioBlob, audioTimestamps };
+}
+
+// Spaceless scripts (Chinese) have no whitespace word boundaries, so the
+// whitespace-grouping path collapses the whole chapter into one "word".
+// Heuristic: treat text as CJK when a majority of its non-space characters
+// are CJK ideographs.
+function looksCjk(text) {
+  const chars = (text || '').replace(/\s/g, '');
+  if (!chars) return false;
+  let han = 0;
+  for (const ch of chars) {
+    const cp = ch.codePointAt(0);
+    if (
+      (cp >= 0x4e00 && cp <= 0x9fff) ||   // CJK Unified Ideographs
+      (cp >= 0x3400 && cp <= 0x4dbf) ||   // Extension A
+      (cp >= 0x3000 && cp <= 0x303f) ||   // CJK punctuation
+      (cp >= 0xff00 && cp <= 0xffef)      // fullwidth forms (，。！？)
+    ) han++;
+  }
+  return han / [...chars].length > 0.3;
+}
+
+// For CJK: keep ElevenLabs' native per-character timings keyed by the source
+// text's code-point index. Each Chinese character is its own timed unit, so
+// no whitespace grouping is possible or wanted. detectSentencesCjk resolves
+// sentence boundaries (authored word spans) to these char indices for timing.
+// Shape mirrors the word path's entries: { char, charIndex, start, end }.
+function charTimestampsToCharTimestamps(text, alignment) {
+  const {
+    characters,
+    character_start_times_seconds: starts,
+    character_end_times_seconds: ends,
+  } = alignment;
+
+  const cps = [...text]; // code points, so astral hanzi stay whole
+  const result = [];
+  let ai = 0; // pointer into alignment.characters
+
+  for (let ci = 0; ci < cps.length; ci++) {
+    const ch = cps[ci];
+    if (/\s/.test(ch)) continue; // source whitespace carries no timing
+
+    // ElevenLabs echoes the (normalized) input, so alignment chars should
+    // track the source 1:1. Tolerate minor drift by scanning a small window.
+    let matchAi = -1;
+    for (let j = ai; j < Math.min(ai + 4, characters.length); j++) {
+      if (characters[j] === ch) { matchAi = j; break; }
+    }
+    if (matchAi === -1) continue; // no timing for this char; lookup tolerates gaps
+    ai = matchAi + 1;
+
+    result.push({
+      char: ch,
+      charIndex: ci,
+      start: starts[matchAi] ?? 0,
+      end: ends[matchAi] ?? (starts[matchAi] ?? 0) + 0.1,
+    });
+  }
+  return result;
 }
 
 function normalize(s) {

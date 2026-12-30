@@ -562,6 +562,7 @@ export default function AdminPanel() {
         modelId: selectedModel,
         stability: audioStability,
         speed: audioSpeed,
+        language: bookId ? (books.find(b => b.id === bookId)?.language || 'en') : 'en',
       });
       setAudioData(data);
 

@@ -54,11 +54,26 @@ export function tokenizeCjk(body, glosses) {
   let error = null;
 
   const paragraphs = [];
-  const paras = (body || '').split(/\n\n+/);
+  // Split while keeping separators (odd indices) so we can track the absolute
+  // code-point offset of every character into the original body. Even indices
+  // are the same paragraphs the plain /\n\n+/ split would yield. The offsets
+  // let word tokens record their body span (charStart/charEnd), which
+  // detectSentencesCjk maps to per-character audio timings.
+  const parts = (body || '').split(/(\n\n+)/);
+  let globalCharIdx = 0; // code-point offset into body at the start of `part`
+  let wordCharStart = -1;
 
-  for (const para of paras) {
+  for (let pi = 0; pi < parts.length; pi++) {
+    const part = parts[pi];
+    if (pi % 2 === 1) {
+      // paragraph separator — advance the offset, emit no tokens
+      globalCharIdx += [...part].length;
+      continue;
+    }
+
     const tokens = [];
     let punctBuf = '';
+    let localIdx = 0; // code-point offset within `part`
 
     const flushPunct = () => {
       if (punctBuf) {
@@ -67,12 +82,13 @@ export function tokenizeCjk(body, glosses) {
       }
     };
 
-    for (const ch of para) {
+    for (const ch of part) {
+      const absIdx = globalCharIdx + localIdx;
       const cur = units[u];
       const expected = cur ? cur.chars[c] : null;
 
       if (cur && ch === expected) {
-        if (c === 0) flushPunct(); // a word is starting
+        if (c === 0) { flushPunct(); wordCharStart = absIdx; } // a word is starting
         c += 1;
         if (c === cur.chars.length) {
           // word complete
@@ -87,6 +103,8 @@ export function tokenizeCjk(body, glosses) {
             glossIdx: cur.glossIdx,
             gloss: cur.gloss,
             wordIdx: globalWordIdx++,
+            charStart: wordCharStart,
+            charEnd: absIdx + 1, // exclusive
             tIdx: tIdx++,
           });
           u += 1;
@@ -101,10 +119,12 @@ export function tokenizeCjk(body, glosses) {
         }
         punctBuf += ch;
       }
+      localIdx += 1;
     }
 
     flushPunct();
     paragraphs.push(tokens);
+    globalCharIdx += localIdx;
   }
 
   if (!error && u !== units.length) {
@@ -156,22 +176,33 @@ export function detectSentencesCjk(body, glosses, timestamps = null) {
   const sentences = [];
   let start = null;
   let last = -1;
+  let startChar = -1;
+  let lastChar = -1;
   let idx = 0;
   let wordCount = 0;
 
   const close = () => {
     if (start != null && last >= start) {
-      sentences.push({ sentenceIdx: idx++, firstWordIdx: start, lastWordIdx: last });
+      sentences.push({
+        sentenceIdx: idx++,
+        firstWordIdx: start,
+        lastWordIdx: last,
+        firstCharIdx: startChar,
+        lastCharIdx: lastChar,
+      });
     }
     start = null;
     last = -1;
+    startChar = -1;
+    lastChar = -1;
   };
 
   for (const tokens of paragraphs) {
     for (const t of tokens) {
       if (t.type === 'word') {
-        if (start == null) start = t.wordIdx;
+        if (start == null) { start = t.wordIdx; startChar = t.charStart; }
         last = t.wordIdx;
+        lastChar = t.charEnd - 1;
         wordCount += 1;
       } else if (CJK_SENTENCE_END.test(t.raw)) {
         close();
@@ -181,19 +212,52 @@ export function detectSentencesCjk(body, glosses, timestamps = null) {
   }
   close();
 
-  // Best-effort timing when per-word timestamps exist: order-aligned,
-  // proportional mapping (zh audio timestamp alignment is a later slice).
   if (timestamps?.length && sentences.length) {
-    const sorted = timestamps
-      .filter((x) => x && typeof x.start === 'number')
-      .sort((a, b) => a.start - b.start);
-    if (sorted.length) {
-      const ratio = sorted.length / Math.max(wordCount, 1);
+    const hasCharIdx = timestamps.some(
+      (x) => x && typeof x.charIndex === 'number' && x.charIndex >= 0
+    );
+
+    if (hasCharIdx) {
+      // Per-character timings (from ElevenLabs, keyed by body code-point index).
+      // Resolve each sentence's authored word span to its char range and read
+      // the start of its first character and the end of its last.
+      const byChar = new Map();
+      for (const ts of timestamps) {
+        if (ts && typeof ts.charIndex === 'number' && ts.charIndex >= 0) {
+          byChar.set(ts.charIndex, ts);
+        }
+      }
+      // Nearest timed character within a tolerance window — covers the odd
+      // untimed char (ElevenLabs normalization drift, punctuation).
+      const near = (charIdx, maxSpan) => {
+        for (let d = 0; d <= maxSpan; d++) {
+          const fwd = byChar.get(charIdx + d);
+          if (fwd) return fwd;
+          const back = byChar.get(charIdx - d);
+          if (back) return back;
+        }
+        return null;
+      };
       for (const s of sentences) {
-        const si = Math.min(Math.round(s.firstWordIdx * ratio), sorted.length - 1);
-        const ei = Math.min(Math.round(s.lastWordIdx * ratio), sorted.length - 1);
-        s.startTime = sorted[si]?.start ?? 0;
-        s.endTime = sorted[ei]?.end ?? sorted[ei]?.start ?? 0;
+        const st = near(s.firstCharIdx, 40);
+        const en = near(s.lastCharIdx, 40);
+        if (st) s.startTime = st.start;
+        if (en) s.endTime = en.end;
+      }
+    } else {
+      // Fallback: order-aligned proportional mapping for timestamp arrays that
+      // lack per-character indices (e.g. legacy whole-text word timestamps).
+      const sorted = timestamps
+        .filter((x) => x && typeof x.start === 'number')
+        .sort((a, b) => a.start - b.start);
+      if (sorted.length) {
+        const ratio = sorted.length / Math.max(wordCount, 1);
+        for (const s of sentences) {
+          const si = Math.min(Math.round(s.firstWordIdx * ratio), sorted.length - 1);
+          const ei = Math.min(Math.round(s.lastWordIdx * ratio), sorted.length - 1);
+          s.startTime = sorted[si]?.start ?? 0;
+          s.endTime = sorted[ei]?.end ?? sorted[ei]?.start ?? 0;
+        }
       }
     }
   }
