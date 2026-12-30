@@ -419,8 +419,44 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
     );
   }
 
+  function renderZhChunksView() {
+    const chunks = Array.isArray(syntaxGloss.chunks) ? syntaxGloss.chunks : [];
+    return (
+      <>
+        <div className="mb-3">
+          <p className="text-base text-gray-800 leading-snug">{syntaxGloss.text}</p>
+          {syntaxGloss.pinyin && (
+            <p className="text-sm text-gray-500 mt-1">{syntaxGloss.pinyin}</p>
+          )}
+        </div>
+
+        {chunks.length > 0 && (
+          <div className="space-y-2 mb-2">
+            {chunks.map((ch, i) => (
+              <div key={i} className="min-w-0">
+                <div className="flex items-baseline gap-2 flex-wrap">
+                  <span className="text-base font-semibold text-gray-900">{ch.zh}</span>
+                  {ch.pinyin && <span className="text-sm text-gray-500">{ch.pinyin}</span>}
+                </div>
+                {ch.en && <p className="text-sm text-gray-700 mt-0.5">{ch.en}</p>}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {syntaxGloss.note && (
+          <p className="text-xs text-gray-500 italic mb-2">{syntaxGloss.note}</p>
+        )}
+      </>
+    );
+  }
+
   function renderGlossView() {
     if (!syntaxGloss) return null;
+
+    // zh: the phrase layer is the authored chunk breakdown (ordered, no CEFR,
+    // separate from the Latin string-keyed `constituents` path).
+    if (isZh && syntaxGloss.chunks) return renderZhChunksView();
 
     return (
       <>
@@ -497,7 +533,12 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
     return (
       <>
         {sentence && (
-          <p className="text-base text-gray-700 leading-snug mb-3">"{sentence}"</p>
+          <div className="mb-3">
+            <p className="text-base text-gray-700 leading-snug">"{sentence}"</p>
+            {isZh && syntaxGloss?.pinyin && (
+              <p className="text-sm text-gray-500 mt-1">{syntaxGloss.pinyin}</p>
+            )}
+          </div>
         )}
         {hasSentenceAudio ? (
           <div className="flex items-center gap-2">
