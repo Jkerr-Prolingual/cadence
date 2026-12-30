@@ -37,11 +37,26 @@ export function analyzeText(text) {
 }
 
 export function titleToSlug(title) {
-  return title
+  const base = (title || '')
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, '')
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
+  if (base) return base;
+  // Non-Latin titles (Chinese, etc.) strip to an empty base. Fall back to a
+  // deterministic hash of the original title so the id is non-empty, unique,
+  // and stable across re-publishes (upsert on id must still match the row).
+  return `t-${hashString(title || '')}`;
+}
+
+// FNV-1a 32-bit hash → base36. Deterministic, dependency-free.
+function hashString(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36);
 }
 
