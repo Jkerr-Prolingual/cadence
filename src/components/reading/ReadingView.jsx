@@ -78,7 +78,6 @@ export default function ReadingView() {
   const [bookManifest, setBookManifest] = useState(null);
   const [syntaxGlosses, setSyntaxGlosses] = useState(null);
   const [showStructures, setShowStructures] = useState(false);
-  const [showGlossOverlay, setShowGlossOverlay] = useState(false);
   const [checklistKey, setChecklistKey] = useState(0);
   const selectedTextIdRef = useRef(selectedTextId);
   selectedTextIdRef.current = selectedTextId;
@@ -203,7 +202,6 @@ export default function ReadingView() {
     setDuration(0);
     setPopup(null);
     setToolSet('listen');
-    setShowGlossOverlay(false);
     loopRepeatRef.current = false;
     setSentencePlayMode(null);
     if (audioRef.current) {
@@ -414,8 +412,11 @@ export default function ReadingView() {
   }, [currentBookId]);
 
   const hasSyntaxGlosses = !!chapterGlosses?.length;
-  // Phrase-translation overlay: a toggle within Listen mode (replaces the old Translate tab).
-  const glossOverlayActive = toolSet === 'listen' && showGlossOverlay && hasSyntaxGlosses;
+  // Phrase-translation layer: always on in Listen mode, no toggle. zh surfaces it via the
+  // Word·Phrase·Sentence tabs in the popup (and keeps chunk underlines in the text);
+  // English/Spanish via the single phrase box on tap (text underlines suppressed — see
+  // glossUnderline on TextDisplay).
+  const glossOverlayActive = toolSet === 'listen' && hasSyntaxGlosses;
 
   const manifestHasStructures = useMemo(() => {
     if (!bookManifest?.entries) return false;
@@ -1006,7 +1007,7 @@ export default function ReadingView() {
     const container = scrollContainerRef.current;
     if (!container) return;
 
-    const isTranslate = toolSet === 'listen' && showGlossOverlay && !!popup.token.syntaxGloss;
+    const isTranslate = glossOverlayActive && !!popup.token.syntaxGloss;
     let targetEl;
 
     if (mode === 'sentence' && !isTranslate) {
@@ -1044,7 +1045,7 @@ export default function ReadingView() {
     navigatingRef.current = true;
     navViewRef.current = restoreView;
     targetEl.click();
-  }, [popup, toolSet, showGlossOverlay, popupSentence, sentences]);
+  }, [popup, glossOverlayActive, popupSentence, sentences]);
 
   function handleResumeAudio() {
     loopRepeatRef.current = false;
@@ -1241,27 +1242,6 @@ export default function ReadingView() {
                 />
               </div>
 
-              {toolSet === 'listen' && hasSyntaxGlosses && (
-                <div className="mb-4 flex justify-end">
-                  <button
-                    onClick={() => setShowGlossOverlay(v => !v)}
-                    aria-pressed={showGlossOverlay}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors min-h-[36px] ${
-                      showGlossOverlay
-                        ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
-                        : 'bg-white border-gray-200 text-gray-500 hover:border-gray-300 hover:text-gray-700'
-                    }`}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
-                      <path d="M2 3h7M5.5 1v2M3.5 3c0 2 1 4 4 5.5" />
-                      <path d="M7.5 3c0 1.5-.5 3-2 4.5" />
-                      <path d="M9 9l2.5 6M14 9l-2.5 6M9.75 13h3.5" />
-                    </svg>
-                    {getUILabel('translate', l1)}
-                  </button>
-                </div>
-              )}
-
               <TextDisplay
                 text={selectedText.body}
                 onWordClick={handleWordClick}
@@ -1274,6 +1254,7 @@ export default function ReadingView() {
                 showStructures={showStructures}
                 syntaxGlosses={chapterGlosses}
                 translationMode={glossOverlayActive}
+                glossUnderline={textL2 === 'zh'}
                 images={selectedText.images}
                 l1={l1}
                 l2={textL2}

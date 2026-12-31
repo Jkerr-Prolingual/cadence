@@ -35,6 +35,7 @@ export default function TextDisplay({
   showStructures = false,
   syntaxGlosses = null,
   translationMode = false,
+  glossUnderline = true,
   images = [],
   l1 = 'es',
   l2 = 'en',
@@ -383,8 +384,7 @@ export default function TextDisplay({
                   className="rounded-sm"
                   data-gloss-seq={gSeq}
                   style={{
-                    borderBottom: `2px solid ${isComplex ? '#3b82f6' : '#93c5fd'}`,
-                    paddingBottom: '1px',
+                    ...(glossUnderline ? { borderBottom: `2px solid ${isComplex ? '#3b82f6' : '#93c5fd'}`, paddingBottom: '1px' } : {}),
                     ...(isActive ? { backgroundColor: '#dbeafe', borderRadius: '3px' } : {}),
                   }}
                   title={getGlossTranslation(g.gloss, l1)}

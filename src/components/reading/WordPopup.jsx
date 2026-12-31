@@ -48,7 +48,9 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
     if (navView === 'gloss' && syntaxGloss) return 'gloss';
     if (navView === 'word') return 'word';
     if (structure && !particle && !syntaxGloss) return 'structure';
-    if (translationMode && syntaxGloss) return 'gloss';
+    // en/es land on the combined phrase box; zh lands on the Word tab (the tapped word),
+    // with the Phrase/Sentence tabs a tap away.
+    if (l2 !== 'zh' && translationMode && syntaxGloss) return 'gloss';
     if (particle) return 'particle';
     return 'word';
   };
@@ -616,6 +618,86 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
     );
   }
 
+  // Audio repeat control (Listen / Loop), inlined into the non-zh single-box panel.
+  function renderAudioControl() {
+    if (!hasSentenceAudio) return null;
+    const listening = sentencePlayMode === 'listen';
+    const looping = sentencePlayMode === 'loop';
+    return (
+      <div className="flex items-center gap-2 mt-3 pt-3 border-t border-gray-100">
+        <button
+          onClick={(e) => { e.stopPropagation(); (listening && isPlaying) ? onStopSentence?.() : onListenSentence?.(); }}
+          className={`flex items-center gap-1.5 px-4 py-2.5 rounded-full text-sm font-medium transition-colors min-h-[44px] ${
+            listening ? 'bg-amber-500 text-white hover:bg-amber-600 active:bg-amber-700'
+              : 'border-2 border-gray-300 text-gray-600 hover:border-gray-400 hover:text-gray-800 active:bg-gray-50'
+          }`}
+        >
+          {listening && isPlaying ? (
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor"><rect x="2" y="1" width="3.5" height="12" rx="1" /><rect x="8.5" y="1" width="3.5" height="12" rx="1" /></svg>
+          ) : (
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor"><path d="M3 1.5v11l9-5.5z" /></svg>
+          )}
+          {getUILabel('listen', l1)}
+        </button>
+        <button
+          onClick={(e) => { e.stopPropagation(); looping ? onStopSentence?.() : onLoopSentence?.(); }}
+          className={`flex items-center gap-1.5 px-4 py-2.5 rounded-full text-sm font-medium transition-colors min-h-[44px] ${
+            looping ? 'bg-amber-500 text-white hover:bg-amber-600 active:bg-amber-700'
+              : 'border-2 border-gray-300 text-gray-600 hover:border-gray-400 hover:text-gray-800 active:bg-gray-50'
+          }`}
+        >
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 10a7 7 0 0 1 12.25-4.6" /><path d="M17 10a7 7 0 0 1-12.25 4.6" /><path d="M15.25 2.5v3h-3" /><path d="M4.75 17.5v-3h3" />
+          </svg>
+          {getUILabel('loop', l1)}
+        </button>
+      </div>
+    );
+  }
+
+  // Non-zh (English/Spanish target) translation-mode box: natural translation on
+  // top, then the phrase breakdown, then the audio repeat control — no tabs.
+  function renderGlossCombined() {
+    const natural = getGlossTranslation(syntaxGloss, l1);
+    const glossConstituents = getGlossConstituents(syntaxGloss, l1);
+    const textLower = syntaxGloss.text.toLowerCase();
+    const entries = glossConstituents
+      ? Object.entries(glossConstituents)
+          .sort((a, b) => textLower.indexOf(a[0].toLowerCase()) - textLower.indexOf(b[0].toLowerCase()))
+      : [];
+    // Non-English-target books use English as the support reading language.
+    const supportReading = l2 !== 'en' ? getGlossTranslation(syntaxGloss, 'en') : null;
+    return (
+      <>
+        {natural ? (
+          <p className="text-lg text-gray-900 leading-snug">{natural}</p>
+        ) : (
+          <p className="text-base text-gray-400 italic">{getUILabel('noTranslation', l1)}</p>
+        )}
+        <p className="text-sm text-gray-500 italic leading-snug mt-1">"{syntaxGloss.text}"</p>
+        {supportReading && (
+          <p className="text-sm text-gray-700 leading-snug mt-1">{supportReading}</p>
+        )}
+        {syntaxGloss.note && (
+          <p className="text-xs text-gray-500 italic mt-2">{syntaxGloss.note}</p>
+        )}
+
+        {entries.length > 0 && (
+          <div className="mt-3 pt-3 border-t border-gray-100 space-y-2">
+            {entries.map(([key, translation], i) => (
+              <div key={i}>
+                <span className="text-xs text-gray-400">{key}</span>
+                <p className="text-sm text-gray-800 leading-snug">{translation}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {renderAudioControl()}
+      </>
+    );
+  }
+
   // Prev/next step by sentence (and keep the tab) when zoomed to phrase/sentence,
   // otherwise word-by-word. navRestoreView tells the reopened popup which tab to show.
   const navIsSentenceLevel = view === 'gloss' || view === 'gloss-constituents' || view === 'sentence';
@@ -628,7 +710,9 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
   const showSentenceRung = !!hasSentenceAudio;
   const phraseView = syntaxGloss ? 'gloss' : 'particle';
   const isPhraseView = view === 'gloss' || view === 'gloss-constituents' || view === 'particle';
-  const showZoomControl = !(toolSet === 'shadow' && assessmentInfo) && view !== 'structure'
+  // Tabs are a zh-only affordance. For English/Spanish the panel is a single flat
+  // box (translation + breakdown + audio), so no zoom control is rendered there.
+  const showZoomControl = isZh && !(toolSet === 'shadow' && assessmentInfo) && view !== 'structure'
     && (hasPhraseRung || showSentenceRung);
 
   function renderZoomControl() {
@@ -710,15 +794,25 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
       </div>
 
       {!(toolSet === 'shadow' && assessmentInfo) && (
-        <>
-          {showZoomControl && renderZoomControl()}
-          {view === 'gloss' && renderGlossView()}
-          {view === 'gloss-constituents' && renderGlossConstituentsView()}
-          {view === 'particle' && renderParticleView()}
-          {view === 'structure' && renderStructureView()}
-          {view === 'sentence' && renderSentenceView()}
-          {view === 'word' && renderWordView()}
-        </>
+        isZh ? (
+          <>
+            {showZoomControl && renderZoomControl()}
+            {view === 'gloss' && renderGlossView()}
+            {view === 'gloss-constituents' && renderGlossConstituentsView()}
+            {view === 'particle' && renderParticleView()}
+            {view === 'structure' && renderStructureView()}
+            {view === 'sentence' && renderSentenceView()}
+            {view === 'word' && renderWordView()}
+          </>
+        ) : view === 'structure' ? (
+          <>{renderStructureView()}{renderAudioControl()}</>
+        ) : (translationMode && syntaxGloss && view !== 'word') ? (
+          renderGlossCombined()
+        ) : view === 'particle' ? (
+          <>{renderParticleView()}{renderAudioControl()}</>
+        ) : (
+          <>{renderWordView()}{renderAudioControl()}</>
+        )
       )}
 
       {assessmentInfo && (
