@@ -38,7 +38,7 @@ function SpeakButton({ text, lang }) {
   );
 }
 
-export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAudio, onAddFlashcard, particle, manifest, structure, syntaxGloss, l1 = 'es', l2 = 'en', pinyin = null, inContextEn = null, hsk = null, assessmentInfo = null, toolSet = null, onNavigatePrev = null, onNavigateNext = null, navView = null, sentence = null, hasSentenceAudio = false, sentencePlayMode = null, isPlaying = false, onListenSentence = null, onLoopSentence = null, onStopSentence = null }) {
+export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAudio, onAddFlashcard, particle, manifest, structure, syntaxGloss, l1 = 'es', l2 = 'en', pinyin = null, inContextEn = null, hsk = null, assessmentInfo = null, toolSet = null, onNavigatePrev = null, onNavigateNext = null, navView = null, bottomOffset = 0, sentence = null, hasSentenceAudio = false, sentencePlayMode = null, isPlaying = false, onListenSentence = null, onLoopSentence = null, onStopSentence = null }) {
   const popupRef = useRef(null);
   // Below the panel breakpoint (1024px) the popup is a bottom sheet; at/above it docks as a right panel.
   const [isNarrow, setIsNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1024);
@@ -214,13 +214,6 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
         {particle.note && l1 === 'es' && (
           <p className="text-xs text-gray-500 italic mb-2">{particle.note}</p>
         )}
-
-        <button
-          onClick={() => setView('word')}
-          className="text-xs text-blue-500 hover:text-blue-700 mb-1"
-        >
-          {getUILabel('seeIndividualWords', l1)} &darr;
-        </button>
       </>
     );
   }
@@ -492,6 +485,13 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
     // separate from the Latin string-keyed `constituents` path).
     if (isZh && syntaxGloss.chunks) return renderZhChunksView();
 
+    const glossConstituents = getGlossConstituents(syntaxGloss, l1);
+    const textLower = syntaxGloss.text.toLowerCase();
+    const constituentEntries = glossConstituents
+      ? Object.entries(glossConstituents)
+          .sort((a, b) => textLower.indexOf(a[0].toLowerCase()) - textLower.indexOf(b[0].toLowerCase()))
+      : [];
+
     return (
       <>
         <div className="mb-2">
@@ -506,57 +506,18 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
           <p className="text-xs text-gray-500 italic mb-2">{syntaxGloss.note}</p>
         )}
 
-        {getGlossConstituents(syntaxGloss, l1) && Object.keys(getGlossConstituents(syntaxGloss, l1)).length > 0 && (
-          <button
-            onClick={() => setView('gloss-constituents')}
-            className="text-xs text-blue-500 hover:text-blue-700 mb-1"
-          >
-            {getUILabel('seeIndividualWords', l1)} &darr;
-          </button>
-        )}
-      </>
-    );
-  }
-
-  function renderGlossConstituentsView() {
-    const glossConstituents = getGlossConstituents(syntaxGloss, l1);
-    if (!glossConstituents) return null;
-    const textLower = syntaxGloss.text.toLowerCase();
-    const entries = Object.entries(glossConstituents)
-      .sort((a, b) => textLower.indexOf(a[0].toLowerCase()) - textLower.indexOf(b[0].toLowerCase()));
-
-    return (
-      <>
-        <button
-          onClick={() => setView('gloss')}
-          className="text-xs text-blue-500 hover:text-blue-700 mb-2 flex items-center gap-1"
-        >
-          &uarr; {getUILabel('backToPhrase', l1)}
-        </button>
-
-        <div className="space-y-2">
-          {entries.map(([key, translation], i) => {
-            const lookup = lookupCefr(key.split(/\s+/)[0]);
-            const level = lookup.cefr || 'unclassified';
-            const color = cefrColor(level);
-            return (
-              <div key={i} className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-base font-semibold text-gray-900">{key}</span>
-                    <span
-                      className="text-xs font-bold px-1.5 py-0.5 rounded shrink-0"
-                      style={{ backgroundColor: color + '20', color }}
-                    >
-                      {level === 'unclassified' ? '—' : level}
-                    </span>
-                  </div>
-                  <p className="text-base text-gray-700 mt-0.5">{translation}</p>
-                </div>
+        {/* Sub-phrase breakdown, inlined (the old "see individual words" drill is gone —
+            individual words are the Word tab). */}
+        {constituentEntries.length > 0 && (
+          <div className="mt-2 pt-2 border-t border-gray-100 space-y-2">
+            {constituentEntries.map(([key, translation], i) => (
+              <div key={i}>
+                <span className="text-xs text-gray-400">{key}</span>
+                <p className="text-sm text-gray-700 leading-snug">{translation}</p>
               </div>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+        )}
       </>
     );
   }
@@ -618,16 +579,16 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
 
   // Prev/next step by sentence (and keep the tab) when zoomed to phrase/sentence,
   // otherwise word-by-word. navRestoreView tells the reopened popup which tab to show.
-  const navIsSentenceLevel = view === 'gloss' || view === 'gloss-constituents' || view === 'sentence';
+  const navIsSentenceLevel = view === 'gloss' || view === 'sentence';
   const navMode = navIsSentenceLevel ? 'sentence' : 'word';
   const navRestoreView = view === 'sentence' ? 'sentence'
-    : (view === 'gloss' || view === 'gloss-constituents') ? 'gloss'
+    : view === 'gloss' ? 'gloss'
     : null;
 
   const hasPhraseRung = !!syntaxGloss || !!particle;
   const showSentenceRung = !!hasSentenceAudio;
   const phraseView = syntaxGloss ? 'gloss' : 'particle';
-  const isPhraseView = view === 'gloss' || view === 'gloss-constituents' || view === 'particle';
+  const isPhraseView = view === 'gloss' || view === 'particle';
   const showZoomControl = !(toolSet === 'shadow' && assessmentInfo) && view !== 'structure'
     && (hasPhraseRung || showSentenceRung);
 
@@ -661,7 +622,7 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
           : 'relative z-10 h-full min-h-0 shrink-0 border-l border-gray-200 shadow-[-4px_0_12px_rgba(0,0,0,0.04)]'
       }`}
       style={isNarrow
-        ? { maxHeight: '60vh', padding: '12px 16px 16px' }
+        ? { maxHeight: '60vh', padding: '12px 16px 16px', bottom: bottomOffset }
         : { width: panelWidth, padding: '20px' }
       }
       onClick={handleContentClick}
@@ -713,7 +674,6 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
         <>
           {showZoomControl && renderZoomControl()}
           {view === 'gloss' && renderGlossView()}
-          {view === 'gloss-constituents' && renderGlossConstituentsView()}
           {view === 'particle' && renderParticleView()}
           {view === 'structure' && renderStructureView()}
           {view === 'sentence' && renderSentenceView()}

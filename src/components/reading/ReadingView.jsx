@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import TextSelector from './TextSelector';
 import TextDisplay from './TextDisplay';
@@ -79,8 +79,22 @@ export default function ReadingView() {
   const [syntaxGlosses, setSyntaxGlosses] = useState(null);
   const [showStructures, setShowStructures] = useState(false);
   const [checklistKey, setChecklistKey] = useState(0);
+  // Height of the bottom control strip, so the mobile popup sheet can sit above it
+  // instead of covering the listening controls.
+  const controlStripRef = useRef(null);
+  const [controlStripHeight, setControlStripHeight] = useState(0);
   const selectedTextIdRef = useRef(selectedTextId);
   selectedTextIdRef.current = selectedTextId;
+
+  useLayoutEffect(() => {
+    const el = controlStripRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setControlStripHeight(el.offsetHeight);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // Student enrollment + pending assignment count
   const [isEnrolled, setIsEnrolled] = useState(false);
@@ -1330,7 +1344,7 @@ export default function ReadingView() {
         />
       )}
 
-      {renderControlStrip()}
+      <div ref={controlStripRef}>{renderControlStrip()}</div>
       </div>
 
       {popup && (
@@ -1340,6 +1354,7 @@ export default function ReadingView() {
           lemma={popup.token.lemma}
           via={popup.token.via}
           position={popup.position}
+          bottomOffset={controlStripHeight}
           onClose={handleClosePopup}
           onResumeAudio={hasAudio && audioRef.current && audioRef.current.paused ? handleResumeAudio : null}
           onAddFlashcard={handleOpenCardCreator}
