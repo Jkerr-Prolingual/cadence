@@ -564,6 +564,9 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
   function renderSentenceView() {
     const listening = sentencePlayMode === 'listen';
     const looping = sentencePlayMode === 'loop';
+    // Non-English-target books (zh, es, …) use English as the support language —
+    // the full-sentence reading lives in the gloss's `en` translation.
+    const sentenceTranslation = l2 !== 'en' ? getGlossTranslation(syntaxGloss, 'en') : null;
     return (
       <>
         {sentence && (
@@ -571,6 +574,9 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
             <p className="text-base text-gray-700 leading-snug">"{sentence}"</p>
             {isZh && syntaxGloss?.pinyin && (
               <p className="text-sm text-gray-500 mt-1">{syntaxGloss.pinyin}</p>
+            )}
+            {sentenceTranslation && (
+              <p className="text-base text-gray-800 mt-2 leading-snug">{sentenceTranslation}</p>
             )}
           </div>
         )}
