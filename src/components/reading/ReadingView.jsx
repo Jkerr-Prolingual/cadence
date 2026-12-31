@@ -72,6 +72,7 @@ export default function ReadingView() {
   }, [allTexts, selectorTexts, selectedTextId]);
   const [popup, setPopup] = useState(null);
   const navigatingRef = useRef(false);
+  const navViewRef = useRef(null);
   const [cardCreator, setCardCreator] = useState(null);
   const [encounters, setEncounters] = useState({});
   const [bookManifest, setBookManifest] = useState(null);
@@ -986,8 +987,10 @@ export default function ReadingView() {
       setIsPlaying(false);
     }
     const fromNav = navigatingRef.current;
+    const navView = navViewRef.current;
     navigatingRef.current = false;
-    setPopup({ token, position, fromNav });
+    navViewRef.current = null;
+    setPopup({ token, position, fromNav, navView });
     recordEncounter(token);
     // Below the panel breakpoint the sheet covers the lower viewport — lift the tapped word above it.
     if (window.innerWidth < 1024 && scrollContainerRef.current) {
@@ -998,7 +1001,7 @@ export default function ReadingView() {
     }
   }, [hasAudio, sentences]);
 
-  const handleNavigate = useCallback((direction) => {
+  const handleNavigate = useCallback((direction, mode = 'word', restoreView = null) => {
     if (!popup) return;
     const container = scrollContainerRef.current;
     if (!container) return;
@@ -1006,7 +1009,13 @@ export default function ReadingView() {
     const isTranslate = toolSet === 'listen' && showGlossOverlay && !!popup.token.syntaxGloss;
     let targetEl;
 
-    if (isTranslate) {
+    if (mode === 'sentence' && !isTranslate) {
+      // Zoomed to the phrase/sentence tab: step whole sentences, land on the first word.
+      if (!popupSentence) return;
+      const target = sentences[popupSentence.sentenceIdx + direction];
+      if (!target) return;
+      targetEl = container.querySelector(`[data-widx="${target.firstWordIdx}"]`);
+    } else if (isTranslate) {
       const glossSpans = Array.from(container.querySelectorAll('[data-gloss-seq]'));
       glossSpans.sort((a, b) => Number(a.dataset.glossSeq) - Number(b.dataset.glossSeq));
       const currentWordEl = container.querySelector(`[data-widx="${popup.token.wordIdx}"]`);
@@ -1033,8 +1042,9 @@ export default function ReadingView() {
       targetEl.scrollIntoView({ block: 'center', behavior: 'instant' });
     }
     navigatingRef.current = true;
+    navViewRef.current = restoreView;
     targetEl.click();
-  }, [popup, toolSet, showGlossOverlay]);
+  }, [popup, toolSet, showGlossOverlay, popupSentence, sentences]);
 
   function handleResumeAudio() {
     loopRepeatRef.current = false;
@@ -1371,8 +1381,9 @@ export default function ReadingView() {
           onListenSentence={() => startPopupSentencePlay('listen')}
           onLoopSentence={() => startPopupSentencePlay('loop')}
           onStopSentence={stopPopupSentencePlay}
-          onNavigatePrev={() => handleNavigate(-1)}
-          onNavigateNext={() => handleNavigate(1)}
+          navView={popup.navView || null}
+          onNavigatePrev={(mode, restoreView) => handleNavigate(-1, mode, restoreView)}
+          onNavigateNext={(mode, restoreView) => handleNavigate(1, mode, restoreView)}
           fromNav={popup.fromNav}
         />
       )}

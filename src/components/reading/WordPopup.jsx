@@ -38,11 +38,15 @@ function SpeakButton({ text, lang }) {
   );
 }
 
-export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAudio, onAddFlashcard, particle, manifest, structure, syntaxGloss, l1 = 'es', l2 = 'en', pinyin = null, inContextEn = null, hsk = null, assessmentInfo = null, toolSet = null, onNavigatePrev = null, onNavigateNext = null, translationMode = false, sentence = null, hasSentenceAudio = false, sentencePlayMode = null, isPlaying = false, onListenSentence = null, onLoopSentence = null, onStopSentence = null }) {
+export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAudio, onAddFlashcard, particle, manifest, structure, syntaxGloss, l1 = 'es', l2 = 'en', pinyin = null, inContextEn = null, hsk = null, assessmentInfo = null, toolSet = null, onNavigatePrev = null, onNavigateNext = null, translationMode = false, navView = null, sentence = null, hasSentenceAudio = false, sentencePlayMode = null, isPlaying = false, onListenSentence = null, onLoopSentence = null, onStopSentence = null }) {
   const popupRef = useRef(null);
   // Below the panel breakpoint (1024px) the popup is a bottom sheet; at/above it docks as a right panel.
   const [isNarrow, setIsNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1024);
   const defaultView = () => {
+    // After a tab-aware navigation, reopen on the tab the user was on.
+    if (navView === 'sentence') return 'sentence';
+    if (navView === 'gloss' && syntaxGloss) return 'gloss';
+    if (navView === 'word') return 'word';
     if (structure && !particle && !syntaxGloss) return 'structure';
     if (translationMode && syntaxGloss) return 'gloss';
     if (particle) return 'particle';
@@ -53,13 +57,19 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
   const [activePhoneme, setActivePhoneme] = useState(null);
   const [mwAudioUrl, setMwAudioUrl] = useState(null);
   const [showVideo, setShowVideo] = useState(null);
+  const [panelWidth, setPanelWidth] = useState(() => {
+    if (typeof window === 'undefined') return 448;
+    const saved = parseInt(window.localStorage.getItem('relato.panelWidth') || '', 10);
+    return Number.isFinite(saved) ? Math.min(Math.max(saved, 320), 820) : 448;
+  });
+  const panelWidthRef = useRef(panelWidth);
 
   useEffect(() => {
     setView(defaultView());
     setStructureDrillDown(false);
     setActivePhoneme(null);
     setShowVideo(null);
-  }, [word, particle, structure, syntaxGloss]);
+  }, [word, particle, structure, syntaxGloss, navView]);
 
   useEffect(() => {
     setMwAudioUrl(null);
@@ -99,6 +109,30 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
     if (e.target.closest('button, a, [data-no-close]')) return;
     if (window.getSelection()?.toString()) return;
     onClose();
+  }
+
+  // Desktop only: drag the panel's left edge to resize it (and reflow the text).
+  // Width is clamped to keep a readable text column and persisted across sessions.
+  function startResize(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const onMove = (ev) => {
+      const maxW = Math.max(360, Math.min(820, window.innerWidth - 360));
+      const w = Math.min(Math.max(window.innerWidth - ev.clientX, 320), maxW);
+      panelWidthRef.current = w;
+      setPanelWidth(w);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+      try { window.localStorage.setItem('relato.panelWidth', String(panelWidthRef.current)); } catch { /* ignore */ }
+    };
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   }
 
   const isZh = l2 === 'zh';
@@ -576,6 +610,14 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
     );
   }
 
+  // Prev/next step by sentence (and keep the tab) when zoomed to phrase/sentence,
+  // otherwise word-by-word. navRestoreView tells the reopened popup which tab to show.
+  const navIsSentenceLevel = view === 'gloss' || view === 'gloss-constituents' || view === 'sentence';
+  const navMode = navIsSentenceLevel ? 'sentence' : 'word';
+  const navRestoreView = view === 'sentence' ? 'sentence'
+    : (view === 'gloss' || view === 'gloss-constituents') ? 'gloss'
+    : null;
+
   const hasPhraseRung = !!syntaxGloss || !!particle;
   const showSentenceRung = !!hasSentenceAudio;
   const phraseView = syntaxGloss ? 'gloss' : 'particle';
@@ -610,20 +652,32 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
       className={`bg-white overflow-y-auto ${
         isNarrow
           ? 'fixed z-50 left-0 right-0 bottom-0 rounded-t-2xl w-full border border-gray-200 shadow-xl'
-          : 'relative z-10 h-full min-h-0 w-96 shrink-0 border-l border-gray-200 shadow-[-4px_0_12px_rgba(0,0,0,0.04)]'
+          : 'relative z-10 h-full min-h-0 shrink-0 border-l border-gray-200 shadow-[-4px_0_12px_rgba(0,0,0,0.04)]'
       }`}
       style={isNarrow
         ? { maxHeight: '60vh', padding: '12px 16px 16px' }
-        : { padding: '20px' }
+        : { width: panelWidth, padding: '20px' }
       }
       onClick={handleContentClick}
     >
+      {!isNarrow && (
+        <div
+          onPointerDown={startResize}
+          className="group absolute left-0 top-0 z-20 h-full w-2 -ml-1 cursor-col-resize"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize panel"
+          data-no-close
+        >
+          <div className="mx-auto h-full w-px bg-transparent transition-colors group-hover:bg-blue-400 group-active:bg-blue-500" />
+        </div>
+      )}
       <div
         className="flex items-center justify-between mb-2 pb-2 border-b border-gray-100 select-none"
         data-no-close
       >
         <button
-          onClick={() => onNavigatePrev?.()}
+          onClick={() => onNavigatePrev?.(navMode, navRestoreView)}
           disabled={!onNavigatePrev}
           className="p-1.5 text-gray-400 hover:text-gray-700 disabled:opacity-25 disabled:cursor-default rounded-md hover:bg-gray-50 active:bg-gray-100 min-h-[32px] min-w-[32px] flex items-center justify-center"
           aria-label="Previous"
@@ -638,7 +692,7 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
           <span className="w-1 h-1 rounded-full bg-gray-300"></span>
         </div>
         <button
-          onClick={() => onNavigateNext?.()}
+          onClick={() => onNavigateNext?.(navMode, navRestoreView)}
           disabled={!onNavigateNext}
           className="p-1.5 text-gray-400 hover:text-gray-700 disabled:opacity-25 disabled:cursor-default rounded-md hover:bg-gray-50 active:bg-gray-100 min-h-[32px] min-w-[32px] flex items-center justify-center"
           aria-label="Next"
