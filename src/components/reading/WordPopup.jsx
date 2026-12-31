@@ -64,11 +64,17 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
   });
   const panelWidthRef = useRef(panelWidth);
 
+  // Mobile bottom sheet: drag the grab handle down to dismiss it.
+  const [dragOffset, setDragOffset] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const dragStartRef = useRef(null);
+
   useEffect(() => {
     setView(defaultView());
     setStructureDrillDown(false);
     setActivePhoneme(null);
     setShowVideo(null);
+    setDragOffset(0);
   }, [word, particle, structure, syntaxGloss, navView]);
 
   useEffect(() => {
@@ -83,6 +89,11 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
       if (popupRef.current && !popupRef.current.contains(e.target)) {
         // A click on another word will replace the popup — don't close/reopen (avoids panel flicker).
         if (e.target.closest?.('[data-widx]')) return;
+        // Desktop: the panel is docked and stays open — only the explicit close (X / Esc)
+        // dismisses it, so toggling audio, selecting text, or using the control strip don't
+        // make it appear and disappear. The mobile bottom sheet still closes on tap-outside
+        // because it overlays the reading content.
+        if (!isNarrow) return;
         onClose();
       }
     }
@@ -97,7 +108,7 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
       document.removeEventListener('touchstart', handleClickOutside);
       document.removeEventListener('keydown', handleEscape);
     };
-  }, [onClose]);
+  }, [onClose, isNarrow]);
 
   useEffect(() => {
     function onResize() { setIsNarrow(window.innerWidth < 1024); }
@@ -106,6 +117,8 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
   }, []);
 
   function handleContentClick(e) {
+    // Desktop: the docked panel never closes from a tap on its own body — only the X / Esc.
+    if (!isNarrow) return;
     if (e.target.closest('button, a, [data-no-close]')) return;
     if (window.getSelection()?.toString()) return;
     onClose();
@@ -133,6 +146,24 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
     document.body.style.cursor = 'col-resize';
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+  }
+
+  // Mobile only: swipe the grab handle down to dismiss the sheet. The gesture lives on the
+  // handle (not the whole sheet) so it never competes with scrolling the sheet's own content.
+  function onHandleTouchStart(e) {
+    dragStartRef.current = e.touches[0].clientY;
+    setDragging(true);
+  }
+  function onHandleTouchMove(e) {
+    if (dragStartRef.current == null) return;
+    setDragOffset(Math.max(0, e.touches[0].clientY - dragStartRef.current));
+  }
+  function onHandleTouchEnd() {
+    const shouldClose = dragOffset > 80;
+    dragStartRef.current = null;
+    setDragging(false);
+    if (shouldClose) onClose();
+    else setDragOffset(0);
   }
 
   const isZh = l2 === 'zh';
@@ -622,7 +653,13 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
           : 'relative z-10 h-full min-h-0 shrink-0 border-l border-gray-200 shadow-[-4px_0_12px_rgba(0,0,0,0.04)]'
       }`}
       style={isNarrow
-        ? { maxHeight: '60vh', padding: '12px 16px 16px', bottom: bottomOffset }
+        ? {
+            height: 'clamp(260px, 45vh, 460px)',
+            padding: '4px 16px 16px',
+            bottom: bottomOffset,
+            transform: dragOffset ? `translateY(${dragOffset}px)` : undefined,
+            transition: dragging ? 'none' : 'transform 0.2s ease',
+          }
         : { width: panelWidth, padding: '20px' }
       }
       onClick={handleContentClick}
@@ -637,6 +674,18 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
           data-no-close
         >
           <div className="mx-auto h-full w-px bg-transparent transition-colors group-hover:bg-blue-400 group-active:bg-blue-500" />
+        </div>
+      )}
+      {isNarrow && (
+        <div
+          className="flex justify-center items-center pt-1.5 pb-2 -mx-4 touch-none cursor-grab active:cursor-grabbing"
+          data-no-close
+          onTouchStart={onHandleTouchStart}
+          onTouchMove={onHandleTouchMove}
+          onTouchEnd={onHandleTouchEnd}
+          aria-label="Drag down to close"
+        >
+          <div className="w-10 h-1 rounded-full bg-gray-300" />
         </div>
       )}
       <div
@@ -666,6 +715,15 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
         >
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M6 4L10 8L6 12" />
+          </svg>
+        </button>
+        <button
+          onClick={onClose}
+          className="p-1.5 ml-0.5 text-gray-400 hover:text-gray-700 rounded-md hover:bg-gray-50 active:bg-gray-100 min-h-[32px] min-w-[32px] flex items-center justify-center"
+          aria-label="Close"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 4L4 12M4 4L12 12" />
           </svg>
         </button>
       </div>
@@ -832,14 +890,6 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
         >
           {view === 'structure' ? '+ Cloze card' : '+ Flashcard'}
         </button>
-        <div className="flex items-center gap-1">
-          <button
-            onClick={onClose}
-            className="text-sm text-gray-400 hover:text-gray-600 active:text-gray-800 px-2 py-2 -mr-2 min-h-[44px] flex items-center"
-          >
-            Close
-          </button>
-        </div>
       </div>
 
       {showVideo && (
