@@ -88,12 +88,27 @@ export default function ReadingView() {
 
   useLayoutEffect(() => {
     const el = controlStripRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const measure = () => setControlStripHeight(el.offsetHeight);
+    if (!el) return;
+    // Anchor the mobile popup above the controls using the strip's real top edge, not just
+    // its height: on mobile, browser chrome can make 100vh taller than the visible viewport,
+    // so offsetHeight alone leaves the sheet overlapping the controls. The gap from the
+    // visible viewport bottom up to the strip's top is what the sheet must clear.
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      const gap = Math.round(window.innerHeight - rect.top);
+      setControlStripHeight(Math.max(el.offsetHeight, gap, 0));
+    };
     measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
+    let ro;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(measure);
+      ro.observe(el);
+    }
+    window.addEventListener('resize', measure);
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
   }, []);
 
   // Student enrollment + pending assignment count

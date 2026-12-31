@@ -13,6 +13,21 @@ import { wordChars } from '../../data/zh_chardict';
 
 const SPEECH_LANGS = { en: 'en-US', es: 'es-ES', zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR' };
 
+// Mobile bottom-sheet height bounds. The ceiling (~30vh, a third lower than the old 45vh)
+// is the default open height; a user may drag taller, up to SHEET_EXPAND_VH.
+const SHEET_MIN_PX = 180;       // smallest resting height when open
+const SHEET_MAX_PX = 320;       // ceiling cap in px
+const SHEET_MAX_VH = 0.30;      // ceiling as a fraction of viewport (default open height)
+const SHEET_CLOSE_PX = 110;     // released below this height → dismiss
+const SHEET_EXPAND_VH = 0.85;   // how far above the ceiling a user may drag
+const FLICK_CLOSE_VELOCITY = 0.6; // downward flick (px/ms) at release → dismiss
+
+// The ceiling is the default open height; users may drag beyond it.
+function sheetCeiling() {
+  if (typeof window === 'undefined') return SHEET_MAX_PX;
+  return Math.max(SHEET_MIN_PX, Math.min(SHEET_MAX_PX, Math.round(window.innerHeight * SHEET_MAX_VH)));
+}
+
 function speakWord(text, lang = 'en') {
   if ('speechSynthesis' in window) {
     window.speechSynthesis.cancel();
@@ -64,8 +79,19 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
   });
   const panelWidthRef = useRef(panelWidth);
 
-  // Mobile bottom sheet: drag the grab handle down to dismiss it.
-  const [dragOffset, setDragOffset] = useState(0);
+  // Mobile bottom sheet: the grab handle resizes the sheet (drag down = shorter,
+  // drag up = taller); a flick down or a drag past the close threshold dismisses it.
+  // The chosen height is persisted across sessions; the default is the ceiling.
+  const [sheetHeight, setSheetHeight] = useState(() => {
+    if (typeof window === 'undefined') return 280;
+    const saved = parseInt(window.localStorage.getItem('relato.sheetHeight') || '', 10);
+    if (Number.isFinite(saved)) {
+      // Restore a previous (possibly taller-than-ceiling) choice.
+      return Math.min(Math.max(saved, SHEET_MIN_PX), Math.round(window.innerHeight * SHEET_EXPAND_VH));
+    }
+    return sheetCeiling(); // default is the ceiling
+  });
+  const sheetHeightRef = useRef(sheetHeight);
   const [dragging, setDragging] = useState(false);
   const dragStartRef = useRef(null);
 
@@ -74,7 +100,6 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
     setStructureDrillDown(false);
     setActivePhoneme(null);
     setShowVideo(null);
-    setDragOffset(0);
   }, [word, particle, structure, syntaxGloss, navView]);
 
   useEffect(() => {
@@ -111,7 +136,14 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
   }, [onClose, isNarrow]);
 
   useEffect(() => {
-    function onResize() { setIsNarrow(window.innerWidth < 1024); }
+    function onResize() {
+      setIsNarrow(window.innerWidth < 1024);
+      setSheetHeight(h => {
+        const c = Math.min(Math.max(h, SHEET_MIN_PX), maxDragHeight());
+        sheetHeightRef.current = c;
+        return c;
+      });
+    }
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -148,22 +180,55 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
     window.addEventListener('pointerup', onUp);
   }
 
-  // Mobile only: swipe the grab handle down to dismiss the sheet. The gesture lives on the
-  // handle (not the whole sheet) so it never competes with scrolling the sheet's own content.
-  function onHandleTouchStart(e) {
-    dragStartRef.current = e.touches[0].clientY;
+  // Tallest the sheet may be dragged: generous (so users can expand well past the ceiling),
+  // but never so tall its top rises off-screen past the controls it sits above.
+  function maxDragHeight() {
+    if (typeof window === 'undefined') return SHEET_MAX_PX;
+    const topLimited = Math.round(window.innerHeight - bottomOffset - 12);
+    const generous = Math.round(window.innerHeight * SHEET_EXPAND_VH);
+    return Math.max(SHEET_MIN_PX, Math.min(generous, topLimited));
+  }
+
+  // Mobile only: drag the grab handle to resize the sheet (down = shorter, up = taller).
+  // A fast downward flick, or releasing below SHEET_CLOSE_PX, dismisses it instead. The
+  // gesture lives on the handle so it never competes with scrolling the sheet's content.
+  function onHandlePointerDown(e) {
+    e.preventDefault();
+    dragStartRef.current = { y: e.clientY, h: sheetHeightRef.current };
+    // Track instantaneous velocity so a flick can be distinguished from a slow drag.
+    const vel = { v: 0, y: e.clientY, t: e.timeStamp || performance.now() };
     setDragging(true);
-  }
-  function onHandleTouchMove(e) {
-    if (dragStartRef.current == null) return;
-    setDragOffset(Math.max(0, e.touches[0].clientY - dragStartRef.current));
-  }
-  function onHandleTouchEnd() {
-    const shouldClose = dragOffset > 80;
-    dragStartRef.current = null;
-    setDragging(false);
-    if (shouldClose) onClose();
-    else setDragOffset(0);
+    const onMove = (ev) => {
+      if (!dragStartRef.current) return;
+      const now = ev.timeStamp || performance.now();
+      const dt = now - vel.t;
+      if (dt > 0) vel.v = (ev.clientY - vel.y) / dt; // px/ms; positive = downward
+      vel.y = ev.clientY;
+      vel.t = now;
+      const delta = ev.clientY - dragStartRef.current.y;
+      // Allow the sheet to visibly shrink toward the close threshold while dragging down.
+      const next = Math.min(maxDragHeight(), Math.max(60, dragStartRef.current.h - delta));
+      sheetHeightRef.current = next;
+      setSheetHeight(next);
+    };
+    const onUp = () => {
+      dragStartRef.current = null;
+      setDragging(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      const h = sheetHeightRef.current;
+      if (h < SHEET_CLOSE_PX || vel.v > FLICK_CLOSE_VELOCITY) {
+        onClose();
+        return;
+      }
+      // Settle to a valid resting height and persist it (may be above the ceiling).
+      const settled = Math.min(maxDragHeight(), Math.max(SHEET_MIN_PX, h));
+      sheetHeightRef.current = settled;
+      setSheetHeight(settled);
+      try { window.localStorage.setItem('relato.sheetHeight', String(settled)); } catch { /* ignore */ }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   }
 
   const isZh = l2 === 'zh';
@@ -654,11 +719,10 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
       }`}
       style={isNarrow
         ? {
-            height: 'clamp(260px, 45vh, 460px)',
+            height: sheetHeight,
             padding: '4px 16px 16px',
             bottom: bottomOffset,
-            transform: dragOffset ? `translateY(${dragOffset}px)` : undefined,
-            transition: dragging ? 'none' : 'transform 0.2s ease',
+            transition: dragging ? 'none' : 'height 0.15s ease',
           }
         : { width: panelWidth, padding: '20px' }
       }
@@ -678,12 +742,12 @@ export default function WordPopup({ word, cefr, lemma, via, onClose, onResumeAud
       )}
       {isNarrow && (
         <div
-          className="flex justify-center items-center pt-1.5 pb-2 -mx-4 touch-none cursor-grab active:cursor-grabbing"
+          className="flex justify-center items-center pt-1.5 pb-2 -mx-4 touch-none cursor-ns-resize"
           data-no-close
-          onTouchStart={onHandleTouchStart}
-          onTouchMove={onHandleTouchMove}
-          onTouchEnd={onHandleTouchEnd}
-          aria-label="Drag down to close"
+          onPointerDown={onHandlePointerDown}
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Drag to resize panel"
         >
           <div className="w-10 h-1 rounded-full bg-gray-300" />
         </div>
