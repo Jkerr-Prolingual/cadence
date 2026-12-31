@@ -412,10 +412,10 @@ export default function ReadingView() {
   }, [currentBookId]);
 
   const hasSyntaxGlosses = !!chapterGlosses?.length;
-  // Phrase-translation layer: always on in Listen mode, no toggle. zh surfaces it via the
-  // Word·Phrase·Sentence tabs in the popup (and keeps chunk underlines in the text);
-  // English/Spanish via the single phrase box on tap (text underlines suppressed — see
-  // glossUnderline on TextDisplay).
+  // Phrase-translation layer: always on in Listen mode, no toggle. Surfaced via the
+  // Word·Phrase·Sentence tabs in the popup (all languages). The in-text phrase underlines
+  // are off (glossUnderline={false} on TextDisplay); the gloss spans still render so
+  // phrase-by-phrase popup nav and the tap-highlight keep working.
   const glossOverlayActive = toolSet === 'listen' && hasSyntaxGlosses;
 
   const manifestHasStructures = useMemo(() => {
@@ -1254,7 +1254,7 @@ export default function ReadingView() {
                 showStructures={showStructures}
                 syntaxGlosses={chapterGlosses}
                 translationMode={glossOverlayActive}
-                glossUnderline={textL2 === 'zh'}
+                glossUnderline={false}
                 images={selectedText.images}
                 l1={l1}
                 l2={textL2}
